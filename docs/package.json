@@ -36,7 +36,7 @@
     "typescript": "^6.0.3",
     "vue": "^3.5.46",
     "vuepress": "2.0.0-rc.33",
-    "vuepress-theme-plume": "1.0.0-rc.219"
+    "vuepress-theme-plume": "1.0.0-rc.220"
   },
   "dependencies": {
     "@codemirror/commands": "^6.11.2",
@@ -57,7 +57,7 @@
     "yaml": "^2.9.1"
   },
   "optionalDependencies": {
-    "@rollup/rollup-linux-x64-gnu": "^4.68.9",
+    "@rollup/rollup-linux-x64-gnu": "^4.69.0",
     "sass-embedded-linux-x64": "latest"
   },
   "scripts": {
