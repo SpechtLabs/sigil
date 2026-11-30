@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("module A:DeployApproval let A=0 any in A let B=0()all in A0")

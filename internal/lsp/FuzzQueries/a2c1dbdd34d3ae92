@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("policy :DeployApproval service.A release.A000 ticket?.A0000000 actor.A0 service.A00000 actor. any c in changes:c.A00000")

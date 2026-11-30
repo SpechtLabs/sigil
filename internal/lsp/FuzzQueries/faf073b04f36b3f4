@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("policy single.line: DeployApproval cse deploy.common.{cleared} let a = enviro-ment == \"production\" let b  \"deployer\" in actor.roles guardrails(mi?_soak:{{{a{{{{ 4ڮٚ\xa9e\xa9\xab\x05)\xf8qn)}U\xfa/z\xa1\xd1\xf3\x8c`h) when a and b { review.{cleared} let a = enviro\x06\x06\x06\x06\x06\x06\x06-ment: approvers) } -n- module single.more: Deploy\xffpproval let xred\n")

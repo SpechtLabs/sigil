@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("policy A:DeployApproval (000 any A in 0|:0 00000000000")

@@ -1,0 +1,3 @@
+go test fuzz v1
+[]byte("8:\n000:\n01:\n9:\n7:\n08:\n09:\n0A:\nA:\n0B:\n0C:\nB:\n0X:\n0Y:\n0Z:\n20:\n0a:\nC:\n2:\n0b:\n0c:\n10:\n1:\n00:\n0:")
+[]byte("0")

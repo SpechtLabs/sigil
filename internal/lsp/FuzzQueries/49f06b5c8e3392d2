@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("policy A:DeployApproval use deploy.guardrails guardrails(min_soak:A0000000!00A0000000\"00000000000000000000000000")

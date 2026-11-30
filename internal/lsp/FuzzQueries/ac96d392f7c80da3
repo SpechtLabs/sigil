@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("kind A version 1 enum Tier:A0000000 fn A()->timestamp fn B()->Tier decision allow{reason:none A:list<string>=[]}collect one precedence allow default allow(reason:none)")
