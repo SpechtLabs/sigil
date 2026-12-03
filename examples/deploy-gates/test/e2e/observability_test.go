@@ -192,7 +192,7 @@ var _ = Describe("Observability backends", func() {
 				res := fixture.Decode[struct {
 					Names []string `json:"names"`
 				}](g, body)
-				g.Expect(res.Names).To(ContainElement("goroutines:goroutine:count:goroutine:count"))
+				g.Expect(res.Names).To(ContainElement("goroutine:goroutine:count:goroutine:count"))
 			}).WithTimeout(backendTimeout).WithPolling(backendPolling).Should(Succeed())
 		})
 	})
