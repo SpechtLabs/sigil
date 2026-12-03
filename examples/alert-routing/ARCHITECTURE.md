@@ -70,24 +70,24 @@ Every engine instantiates the same compiled module, which boot reads and compile
 
 Every setting is an `ALERTROUTER_*` environment variable, with the Go service's names and defaults, checked at startup with advice on what to set (`src/lib/config/config.ts`). Durations use Go's syntax (`30s`, `1m30s`).
 
-| Variable | Default | |
-| --- | --- | --- |
-| `ALERTROUTER_ADDR` | `:8080` | listen address of the one HTTP port |
-| `ALERTROUTER_POLICIES` | empty | team policies directory; empty serves the bundle compiled into the app |
-| `ALERTROUTER_TEAMS_FILE` | empty | team directory; empty serves the one compiled into the app |
-| `ALERTROUTER_RELOAD_INTERVAL` | `30s` | how often the policies directory is polled; `0` disables polling |
-| `ALERTROUTER_SHUTDOWN_TIMEOUT` | `15s` | how long a graceful shutdown waits for requests in flight |
-| `ALERTROUTER_EVALUATION_TIMEOUT` | `50ms` | how long one alert's evaluation may take (the Go service had `1s`; evaluations take microseconds, and a slow one holds a worker) |
-| `ALERTROUTER_BATCH_TIMEOUT` | `10s` | how long the answer to one webhook may take, from its arrival; evaluations must start in the first half (new) |
-| `ALERTROUTER_DEDUP_TTL` | `5m` | how long a delivered notification is remembered by fingerprint; `0` disables deduplication (new) |
-| `ALERTROUTER_DEDUP_MAX_ENTRIES` | `100000` | delivered notifications deduplication remembers at most, oldest forgotten first (new) |
-| `ALERTROUTER_DISPATCH_CONCURRENCY` | `16` | deliveries in flight at once (new) |
-| `ALERTROUTER_WORKERS` | 2 to 4, by CPUs | worker threads that evaluate team policies; one team gets at most half (new) |
-| `ALERTROUTER_MAX_EVENT_STREAMS` | `32` | console event streams (SSE) open at once (new) |
-| `ALERTROUTER_HISTORY_SIZE` | `500` | routed alerts the console keeps (new) |
-| `ALERTROUTER_LOG_FORMAT` | `json` | `json` or `console` |
-| `ALERTROUTER_DEBUG` | `false` | debug logging |
-| `ALERTROUTER_VERSION` | `dev` | the version on logs, spans and profiles; the image sets it |
+| Variable                           | Default         |                                                                                                                                  |
+| ---------------------------------- | --------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `ALERTROUTER_ADDR`                 | `:8080`         | listen address of the one HTTP port                                                                                              |
+| `ALERTROUTER_POLICIES`             | empty           | team policies directory; empty serves the bundle compiled into the app                                                           |
+| `ALERTROUTER_TEAMS_FILE`           | empty           | team directory; empty serves the one compiled into the app                                                                       |
+| `ALERTROUTER_RELOAD_INTERVAL`      | `30s`           | how often the policies directory is polled; `0` disables polling                                                                 |
+| `ALERTROUTER_SHUTDOWN_TIMEOUT`     | `15s`           | how long a graceful shutdown waits for requests in flight                                                                        |
+| `ALERTROUTER_EVALUATION_TIMEOUT`   | `50ms`          | how long one alert's evaluation may take (the Go service had `1s`; evaluations take microseconds, and a slow one holds a worker) |
+| `ALERTROUTER_BATCH_TIMEOUT`        | `10s`           | how long the answer to one webhook may take, from its arrival; evaluations must start in the first half (new)                    |
+| `ALERTROUTER_DEDUP_TTL`            | `5m`            | how long a delivered notification is remembered by fingerprint; `0` disables deduplication (new)                                 |
+| `ALERTROUTER_DEDUP_MAX_ENTRIES`    | `100000`        | delivered notifications deduplication remembers at most, oldest forgotten first (new)                                            |
+| `ALERTROUTER_DISPATCH_CONCURRENCY` | `16`            | deliveries in flight at once (new)                                                                                               |
+| `ALERTROUTER_WORKERS`              | 2 to 4, by CPUs | worker threads that evaluate team policies; one team gets at most half (new)                                                     |
+| `ALERTROUTER_MAX_EVENT_STREAMS`    | `32`            | console event streams (SSE) open at once (new)                                                                                   |
+| `ALERTROUTER_HISTORY_SIZE`         | `500`           | routed alerts the console keeps (new)                                                                                            |
+| `ALERTROUTER_LOG_FORMAT`           | `json`          | `json` or `console`                                                                                                              |
+| `ALERTROUTER_DEBUG`                | `false`         | debug logging                                                                                                                    |
+| `ALERTROUTER_VERSION`              | `dev`           | the version on logs, spans and profiles; the image sets it                                                                       |
 
 ## Where the wire differs from the Go service
 
