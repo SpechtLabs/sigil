@@ -1,0 +1,4 @@
+go test fuzz v1
+string("policy p:DeployApproval@1 when service.tier==\"\"{review(reason:service_owner,approvers:[])deny(reason:soak_too_short)}")
+string("0")
+bool(true)

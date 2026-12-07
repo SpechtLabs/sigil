@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("policy A:DeployApproval let A=filter A00 in 0:0")

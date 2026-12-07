@@ -1,0 +1,2 @@
+go test fuzz v1
+string("YC+C+Z+ZCyAbC+C+C0C+X9+BA1XaC+Cx")

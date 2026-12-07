@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("policy A:DeployApproval(all A in outcome.A.A:assert(\"\",outcome.A0.A in 0)")

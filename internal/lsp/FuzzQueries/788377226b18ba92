@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("policy:DeployApproval param 0:duration=A!A00 releas+)A000+A00000000 { 00000A")

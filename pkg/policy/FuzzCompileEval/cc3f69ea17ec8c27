@@ -1,0 +1,4 @@
+go test fuzz v1
+string("policy A:DeployApproval param A:A param B:A0 let A0=0[\"\"]let A=0 has 0[let C=0 has 0 param X:A0 let Y=0 param Z:A0 let e=0[\"\"]let A=0 has 0[0 has param A1:A0 A(0[0 has 0[0 has  when 0{let a=0[\"\"]let A=0 has 0[0 has let A2=0 let A=0[\"\"]let A=0 has 0[0 has}A(0[0 has 0[0 has  when 0{let A=0[\"\"]let A=0 has 0[let A=0 has 0}A(0[0 has 0[0 has")
+string("0")
+bool(false)

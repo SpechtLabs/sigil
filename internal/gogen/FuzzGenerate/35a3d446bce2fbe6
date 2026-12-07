@@ -1,0 +1,6 @@
+go test fuzz v1
+[]byte("")
+string("\x10")
+int64(199)
+string("\x93\x93\x93\x93\x93\x93\x93\x93,\x93&b\x93\x93\x93\x93\x93\x93Y")
+bool(true)

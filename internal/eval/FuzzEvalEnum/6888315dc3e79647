@@ -1,0 +1,3 @@
+go test fuzz v1
+string("next(tier)")
+string("0\xae\x89j\xb8\v")
