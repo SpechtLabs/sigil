@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("policy A:DeployApproval(A(\"\"+A0000000000000000000== []xor A0000000000000000000 in A000000) A0")

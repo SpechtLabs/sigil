@@ -1,0 +1,6 @@
+go test fuzz v1
+[]byte("0")
+string("00000 00000000 0 0 0 0 0 0 0 0 0 0 0 0 \xf5\xf5\xf5\xf50 0 0 0 0 0 0 0 0 0 0 000000")
+int64(176)
+string("0")
+bool(true)

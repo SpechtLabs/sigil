@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("policy A:DeployApproval``deny(reason:A)deny(reason:A)deny(reason:A)approve(reason:A)deny(reason:A)0")

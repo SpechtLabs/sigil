@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("double:\n  calls:\n  - {args: [0],returns: A}\n  returns: 0A")

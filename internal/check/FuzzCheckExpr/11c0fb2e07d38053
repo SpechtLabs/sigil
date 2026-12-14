@@ -1,0 +1,2 @@
+go test fuzz v1
+string("I>A+A+A+A+A+A+A+A+A+AA+A+A+A+A+A+A+A+A+A+A+A+A+A+A+A+A+A+A+A+A+A+A+A+A+A+A+A+A+A+A+A")

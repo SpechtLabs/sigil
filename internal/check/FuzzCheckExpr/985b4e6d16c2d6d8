@@ -1,0 +1,2 @@
+go test fuzz v1
+string("Y+X+B>C+C0CByc+B+Y0C+B9+B+BC+C0C1")

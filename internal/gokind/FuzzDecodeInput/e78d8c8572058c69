@@ -1,0 +1,3 @@
+go test fuzz v1
+[]byte("{C,Z,c, z,yb,1,2,8,a,X,27',1x,YX7,ya,X2}YXy")
+bool(false)
