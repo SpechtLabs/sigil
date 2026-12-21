@@ -1,0 +1,4 @@
+go test fuzz v1
+int64(-20)
+string("\xf7\xb1\xdc\\\x9f")
+bool(false)

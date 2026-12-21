@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("policy A:A assert(\"ᢢᢢ᪓\ue8a2ᢢ᪓\ue8a2ᢢ᪓\ue8a2ᢢ\",\"\ue8a2ᢢᢢ᪓\ue8a2ᢢ᪓\ue8a2\")")

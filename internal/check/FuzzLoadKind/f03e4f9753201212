@@ -1,0 +1,2 @@
+go test fuzz v1
+string("kind v version 1\nenum Tier:standard|Zl\nenum Pl82:e\ntype aelease {}type ServCce {ck: Tier}type Actor{z:list<string>}\n input ao: Actor\n\nfn  trA(string)->Tier\n\ndecision deny{\nreason:no_rule_matched|Ar}\ndecision review{ reason:r Cyyve: list<string>\n}decision approve {\n  reason:k |xb1|bf2\naX:duration=21h  BXr: Tier =standard\n}collect one\nprecedence deny >review>approve\n\ndefault deny(reason: no_rule_matched) ")

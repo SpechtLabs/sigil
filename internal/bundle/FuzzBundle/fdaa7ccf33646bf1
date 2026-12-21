@@ -1,0 +1,3 @@
+go test fuzz v1
+string("module lib:K@1 pub let banned=name!=\"\"policy guard:K@1 use lib.{banned}when banned{deny(reason:banned)}policy good:K@1 use guard guard()guard()when name!=\"\"{allow(reason:ok)}")
+string("good")

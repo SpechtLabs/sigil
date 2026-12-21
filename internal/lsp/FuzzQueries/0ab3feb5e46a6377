@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("module A:DeployApproval@1 policy A0:DeployApproval@1 policy A1:DeployApproval@1")

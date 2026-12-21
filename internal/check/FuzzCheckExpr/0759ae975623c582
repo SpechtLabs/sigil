@@ -1,0 +1,2 @@
+go test fuzz v1
+string("X18+B+B+B+A+A+a+A+A+Z+A+a+A+Y+A+X+A")

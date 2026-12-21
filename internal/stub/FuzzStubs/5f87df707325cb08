@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("8: {calls: [{args: [{81Z,?,X,0,1}:]}]} ")

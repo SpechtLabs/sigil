@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("module A:DeployApproval pub let A00000000000=0 pub let A000000=0 pub let A000000000=00")

@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("policy:DeployApproval assert(outcome.approve.eAse_m0nAger != A00000000000")
