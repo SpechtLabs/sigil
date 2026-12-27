@@ -163,6 +163,15 @@ type CallExpr struct {
 	Rparen token.Pos
 }
 
+// StructLit is a value of one of the kind's struct types, written as
+// the type's name and its fields by name: `Step(upstream: "bedrock",
+// until: 80)`. Rparen is the position just after `)`.
+type StructLit struct {
+	Type   *Ident
+	Fields []*NamedArg
+	Rparen token.Pos
+}
+
 // QuantExpr is a quantifier `any x in xs: body` or `all x in xs: body`.
 // Var is bound to each element of Range in turn while Body is evaluated.
 // QuantPos is the position of the keyword.
@@ -214,6 +223,12 @@ func (x *CallExpr) Pos() token.Pos { return x.Fun.Pos() }
 // End returns the position just after `)`.
 func (x *CallExpr) End() token.Pos { return x.Rparen }
 
+// Pos returns the start of the type's name.
+func (x *StructLit) Pos() token.Pos { return x.Type.Pos() }
+
+// End returns the position just after `)`.
+func (x *StructLit) End() token.Pos { return x.Rparen }
+
 // Pos returns the start of the `any` or `all` keyword.
 func (x *QuantExpr) Pos() token.Pos { return x.QuantPos }
 
@@ -242,5 +257,6 @@ func (*BinaryExpr) exprNode()   {}
 func (*SelectorExpr) exprNode() {}
 func (*IndexExpr) exprNode()    {}
 func (*CallExpr) exprNode()     {}
+func (*StructLit) exprNode()    {}
 func (*QuantExpr) exprNode()    {}
 func (*FilterExpr) exprNode()   {}

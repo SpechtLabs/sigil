@@ -25,3 +25,7 @@ match   model.name {
 }
 when true { match request.tokens { >= 100 => deny(reason: too_large) < 0 => assert("non_negative", false) } }
 match user.tier { premium => { when user.active { route(reason: tier, via: claude) } } }
+let s = Step( upstream:"bedrock",until:80 )
+let t = [Step(
+  upstream: "a", tags: [],
+), Step(upstream: "b")]

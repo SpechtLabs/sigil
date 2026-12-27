@@ -284,6 +284,10 @@ func (p *parser) parsePostfix(x ast.Expr) ast.Expr {
 		case token.LParen:
 			open := p.tok
 			p.next()
+			if name, ok := x.(*ast.Ident); ok && p.atNamedArg() {
+				x = p.parseStruct(name, open)
+				continue
+			}
 			args := p.parseList(token.RParen, open)
 			x = &ast.CallExpr{Fun: x, Args: args, Rparen: p.tok.End}
 			p.next()
@@ -291,6 +295,25 @@ func (p *parser) parsePostfix(x ast.Expr) ast.Expr {
 			return x
 		}
 	}
+}
+
+// parseStruct parses the fields of a struct value, `Step(upstream:
+// "bedrock", until: 80)`, from the first field's name. Named arguments
+// are what tell it from a host function's call, which takes none.
+func (p *parser) parseStruct(name *ast.Ident, open token.Token) ast.Expr {
+	lit := &ast.StructLit{Type: name}
+	for p.tok.Kind != token.RParen {
+		if !p.atNamedArg() {
+			p.unexpected("a field name", "every field of a struct value is written `name: value`, like `upstream: \"bedrock\"`")
+		}
+		lit.Fields = append(lit.Fields, p.parseNamedArg())
+		if p.tok.Kind != token.Comma {
+			break
+		}
+		p.next()
+	}
+	lit.Rparen = p.expectClosing(token.RParen, open).End
+	return lit
 }
 
 // parseName parses a field or payload name, which may be spelled like a

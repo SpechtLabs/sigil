@@ -102,6 +102,33 @@ match environment {
   }
   "b" if inner => deny(reason: not_eligible)
 }`, errs: []string{"7:10: unknown name `inner`"}},
+		{name: "a struct value with an optional field left out", src: `policy p: Test@1
+let who = Actor(name: "ci", teams: [], roles: ["deployer"], regions: actor.regions)
+let c = Commit(id: 1, author: who, note: "x")
+when c.author.name == "ci" and c.merged_by?.name ?? "" == "" {
+  deny(reason: a)
+}`, lets: "who c"},
+		{name: "a struct value's fields are checked", src: `policy p: Test@1
+let a = Actor(name: 1, teams: [], role: ["x"], regions: [], name: "x")
+let b = Commit(author: actor)
+when a.name == "" and b.id == 0 { deny(reason: a) }`, errs: []string{
+			"2:9: type Actor needs field `roles`",
+			"2:21: expected string, found int",
+			"2:35: type Actor has no field `role`",
+			"2:61: field `name` is given twice",
+			"3:9: type Commit needs field `id`",
+		}},
+		{name: "a struct value needs a struct type", src: `policy p: Test@1
+let a = Acter(name: "x")
+let b = split(sep: ",")
+let c = deny(reason: a)
+let d = environment(name: "x")
+when true { deny(reason: a) }`, errs: []string{
+			"2:9: unknown struct type `Acter`",
+			"3:9: `split` is a host function, and its arguments aren't named",
+			"4:9: decision `deny` can't be built as a value",
+			"5:9: `environment` is an input, not a struct type",
+		}, help: "did you mean `Actor`? the kind declares: Release, Commit, Service, Actor"},
 		{name: "the guardrails policy", src: `policy deploy.guardrails: Test@1
 param min_soak: duration = 24h
 let eligible = "deployer" in actor.roles and environment == "production"

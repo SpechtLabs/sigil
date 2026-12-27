@@ -72,6 +72,8 @@ func (c *compiler) expr(x ast.Expr) Expr {
 		return c.index(x)
 	case *ast.CallExpr:
 		return c.call(x)
+	case *ast.StructLit:
+		return c.structLit(x)
 	case *ast.QuantExpr:
 		return c.quant(x)
 	case *ast.FilterExpr:
@@ -162,6 +164,39 @@ func (c *compiler) mapLit(x *ast.MapLit) Expr {
 			out[canonical(keyType, keys[i](f))] = iface(vals[i](f))
 		}
 		return reflect.ValueOf(out)
+	}
+}
+
+// structLit compiles a struct value into the Go struct the binding maps
+// its type to, built on each evaluation. A field left out stays the
+// zero value, which for an optional field is absent.
+func (c *compiler) structLit(x *ast.StructLit) Expr {
+	if c.scope.binding == nil {
+		throwf(x, "no binding for type %s", x.Type.Name)
+	}
+	gt, ok := c.scope.binding.Structs[x.Type.Name]
+	if !ok {
+		throwf(x.Type, "no binding for type %s", x.Type.Name)
+	}
+	type field struct {
+		index []int
+		typ   reflect.Type
+		value Expr
+	}
+	fields := make([]field, len(x.Fields))
+	for i, f := range x.Fields {
+		idx, ok := c.fieldIndex(x.Type.Name + "." + f.Name.Name)
+		if !ok {
+			throwf(f.Name, "no binding for field %s.%s", x.Type.Name, f.Name.Name)
+		}
+		fields[i] = field{index: idx, typ: gt.FieldByIndex(idx).Type, value: c.expr(f.Value)}
+	}
+	return func(f *Frame) Value {
+		out := reflect.New(gt).Elem()
+		for _, fl := range fields {
+			out.FieldByIndex(fl.index).Set(convert(fl.value(f), fl.typ))
+		}
+		return out
 	}
 }
 

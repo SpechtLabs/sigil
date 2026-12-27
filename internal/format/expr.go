@@ -77,6 +77,16 @@ func (p *printer) expr(x ast.Expr, indent int) {
 			return x.Args[i], func(ind int) { p.expr(x.Args[i], ind) }
 		}
 		p.list("(", ")", x.Fun.End().Line, before(x.End()), len(x.Args), item, indent)
+	case *ast.StructLit:
+		p.write(x.Type.Name)
+		item := func(i int) (ast.Node, func(int)) {
+			f := x.Fields[i]
+			return f.Name, func(ind int) {
+				p.write(f.Name.Name + ": ")
+				p.expr(f.Value, ind)
+			}
+		}
+		p.list("(", ")", x.Type.End().Line, before(x.End()), len(x.Fields), item, indent)
 	case *ast.QuantExpr:
 		if x != nil {
 			p.binder(x.Op.String(), x.Var.Name, x.Range, x.Body, indent)

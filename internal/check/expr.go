@@ -71,6 +71,8 @@ func (c *Checker) exprNode(x ast.Expr, env *Env, hint types.Type) types.Type {
 		return c.index(x, env)
 	case *ast.CallExpr:
 		return c.call(x, env)
+	case *ast.StructLit:
+		return c.structLit(x, env)
 	case *ast.QuantExpr:
 		return c.quant(x, env)
 	case *ast.FilterExpr:
@@ -1309,6 +1311,102 @@ func (c *Checker) call(x *ast.CallExpr, env *Env) types.Type {
 		return types.Invalid
 	}
 	return f.Result
+}
+
+// structLit checks a struct value, `Step(upstream: "bedrock")`: the name
+// is a struct type of the kind, every field is one the type declares,
+// given once and with a value of its type, and only an optional field is
+// left out, which makes it absent.
+func (c *Checker) structLit(x *ast.StructLit, env *Env) types.Type {
+	var s *types.Struct
+	if k := env.Kind(); k != nil {
+		s = k.Type(x.Type.Name)
+	}
+	if s == nil {
+		c.unknownStruct(x, env)
+		for _, f := range x.Fields {
+			c.Expr(f.Value, env)
+		}
+		return types.Invalid
+	}
+	c.record(x.Type, s)
+	valid := true
+	given := map[string]bool{}
+	for _, arg := range x.Fields {
+		f := s.Field(arg.Name.Name)
+		if f == nil {
+			help := fmt.Sprintf("%s has: %s", s.Name, s.FieldNames())
+			if closest, ok := nearest(arg.Name.Name, fieldNames(s)); ok {
+				help = fmt.Sprintf("did you mean `%s`? %s", closest, help)
+			}
+			c.errorf(arg.Name, help, "type %s has no field `%s`", s.Name, arg.Name.Name)
+			c.Expr(arg.Value, env)
+			valid = false
+			continue
+		}
+		if given[f.Name] {
+			c.errorf(arg.Name, "give each field once", "field `%s` is given twice", f.Name)
+			valid = false
+		}
+		given[f.Name] = true
+		want := f.Type
+		if opt, ok := want.(*types.Optional); ok {
+			want = opt.Elem
+		}
+		if c.ExprAs(arg.Value, env, want) == types.Invalid {
+			valid = false
+		}
+	}
+	for _, f := range s.Fields {
+		if _, optional := f.Type.(*types.Optional); !given[f.Name] && !optional {
+			c.errorf(x, fmt.Sprintf("%s has: %s; only a field of an optional type, `?T`, can be left out", s.Name, s.FieldNames()),
+				"type %s needs field `%s`", s.Name, f.Name)
+			valid = false
+		}
+	}
+	if !valid {
+		return types.Invalid
+	}
+	return s
+}
+
+// unknownStruct reports a struct value whose name isn't a struct type of
+// the kind, and says what the name is instead when it's something else.
+func (c *Checker) unknownStruct(x *ast.StructLit, env *Env) {
+	name := x.Type.Name
+	if b, found := env.Lookup(name); found {
+		switch b.Entity {
+		case Function:
+			c.errorf(x.Type, "it's declared as: "+b.Func.Signature(), "`%s` is a host function, and its arguments aren't named", name)
+		case DecisionName:
+			c.errorf(x.Type, "a constructor is a statement of a rule, like `when ... { "+name+"(reason: ...) }`", "decision `%s` can't be built as a value", name)
+		default:
+			c.errorf(x.Type, "only a struct type the kind declares can be built by naming its fields", "`%s` is %s %s, not a struct type", name, article(b.Entity), b.Entity)
+		}
+		return
+	}
+	var names []string
+	if k := env.Kind(); k != nil {
+		for _, t := range k.Types {
+			names = append(names, t.Name)
+		}
+	}
+	help := "the kind declares no struct types"
+	if len(names) > 0 {
+		help = "the kind declares: " + strings.Join(names, ", ")
+		if closest, ok := nearest(name, names); ok {
+			help = fmt.Sprintf("did you mean `%s`? %s", closest, help)
+		}
+	}
+	c.errorf(x.Type, help, "unknown struct type `%s`", name)
+}
+
+func fieldNames(s *types.Struct) []string {
+	names := make([]string, len(s.Fields))
+	for i, f := range s.Fields {
+		names[i] = f.Name
+	}
+	return names
 }
 
 func plural(n int) string {
