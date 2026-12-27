@@ -2,14 +2,28 @@
 
 ## [0.9.0](https://github.com/SpechtLabs/sigil/compare/v0.8.4...v0.9.0) (2026-12-27)
 
+### Breaking
 
-### ⚠ BREAKING CHANGES
+- `match` and `if` are now keywords, so a policy, input, reason or `let` with one of those names no longer parses.
+  - Rename anything called `match` or `if`.
+- A load checks only the documents its root reaches. `Load` and `Compile` no longer fail on an error in an unreached document, and a document written for another kind is no longer an error. [Docs](https://sigil.specht-labs.de/understanding/bundles/)
+  - Run `sigil check` without `--policy` in CI to keep checking every document.
+  - Call `Bundle.CheckKinds` with the kinds your host loads to catch a misspelled kind in a header.
+- In the Rust binding, `Decision::new("d", ["any"])` now opens the decision's reason list. It used to declare a reason called `any`.
 
-* `match` and `if` are keywords. `Load` and `Compile` no longer fail on an error in a document the root does not reach, and a document of another kind in a bundle is no longer an error; call `Bundle.CheckKinds` to catch a misspelled kind.
+### New
 
-### Features
-
-* match, struct values, open reasons and bundles of several kinds ([#538](https://github.com/SpechtLabs/sigil/issues/538)) ([0d3710a](https://github.com/SpechtLabs/sigil/commit/0d3710a25cca55e3d9da38498c0f5641059c3a6a))
+- Add `match` blocks: a subject, arms with a pattern and an optional `if` guard, and the first arm that fits wins. [Docs](https://sigil.specht-labs.de/reference/policy-files/#match)
+- Add struct values such as `Step(upstream: "primary", until: 80)` for payload fields of a struct type. Only optional fields may be left out.
+- Add `collect x in xs: value`, which builds a list from each element of another list.
+- Let a decision take reasons that the kind does not list, with `reason: any` or `reason: a | b | any` in the kind file and `policy.AnyReason` in Go. The TypeScript and Rust bindings have `anyReason` and `ANY_REASON`. [Docs](https://sigil.specht-labs.de/reference/kind-files/)
+- Load several kinds from one bundle. `policy.ReadBundle` reads a tree once, and `Kind.LoadRoots` compiles every policy of a kind that no other policy invokes, so a new file takes part without being named. A broken policy fails only its own kind. [Docs](https://sigil.specht-labs.de/reference/go-api/)
+- Add modules without a kind (`module names`), which hold constants that policies of every kind can `use`.
+- Add `--roots <Kind>` to `sigil check` and `sigil eval`, and `roots: <Kind>` to test files. [Docs](https://sigil.specht-labs.de/reference/cli/)
+- Add `outcome_in_order:` to test files, which expects the entries of a `collect all` kind in the order the engine returns them. [Docs](https://sigil.specht-labs.de/reference/test-files/)
+- Add the lints `shared-reason`, for a decision whose rules all give the same reason, and `similar-reason`, for a reason one edit away from another. Both look at open reason lists only. [Docs](https://sigil.specht-labs.de/reference/lints/)
+- Add `build.Collect` and `build.Struct` to the Go builder.
+- Teach the language server, the VS Code extension, the tree-sitter grammar and the playground the new syntax.
 
 ## [0.8.4](https://github.com/SpechtLabs/sigil/compare/v0.8.3...v0.8.4) (2026-12-01)
 
