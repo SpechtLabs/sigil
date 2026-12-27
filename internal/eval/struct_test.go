@@ -81,7 +81,7 @@ func TestStructValues(t *testing.T) {
 			if len(out.Top) != 1 || out.Top[0].Decision.Name != "route" {
 				t.Fatalf("top = %+v, want one route", out.Top)
 			}
-			got, ok := out.Top[0].Typed.Interface().(RouteData)
+			got, ok := reflect.TypeAssert[RouteData](out.Top[0].Typed)
 			if !ok {
 				t.Fatalf("payload is a %T", out.Top[0].Typed.Interface())
 			}
@@ -89,5 +89,25 @@ func TestStructValues(t *testing.T) {
 				t.Errorf("via = %+v, want %+v", got.Via, tt.want)
 			}
 		})
+	}
+}
+
+// TestCollect builds one list from another.
+func TestCollect(t *testing.T) {
+	p := compileWith(t, "policy p: Route@1\nlet names = [\"bedrock\", \"foundry\"]\n"+
+		"let steps = collect n in names: Step(upstream: n, tags: collect m in (filter x in names: x != n): m)\n"+
+		"when \"foundry\" in (collect s in steps: s.upstream) and (all e in (collect s in first.tags: s == \"t\"): e) { route(reason: a, via: steps) }", routeOptions(), nil)
+	out, err := p.Eval(&RouteInput{Model: "m", First: Step{Upstream: "in", Tags: []string{"t"}}})
+	if err != nil {
+		t.Fatalf("Eval() error: %v", err)
+	}
+	if len(out.Top) != 1 || out.Top[0].Decision.Name != "route" {
+		t.Fatalf("top = %+v, want one route", out.Top)
+	}
+	data, _ := reflect.TypeAssert[RouteData](out.Top[0].Typed)
+	got := data.Via
+	want := []Step{{Upstream: "bedrock", Tags: []string{"foundry"}}, {Upstream: "foundry", Tags: []string{"bedrock"}}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("via = %+v, want %+v", got, want)
 	}
 }

@@ -185,12 +185,23 @@ type QuantExpr struct {
 
 // FilterExpr is a filter `filter x in xs: body`: the elements of xs for
 // which body holds, in their order. Var and Range work as in [QuantExpr].
-// FilterPos is the position of the keyword.
+// FilterPos is the position of the keyword. With Each set it is
+// `collect x in xs: body` instead: the list of body's value for every
+// element of xs, in their order.
 type FilterExpr struct {
 	Var       *Ident
 	Range     Expr
 	Body      Expr
 	FilterPos token.Pos
+	Each      bool
+}
+
+// Keyword returns the keyword the expression is written with.
+func (x *FilterExpr) Keyword() string {
+	if x.Each {
+		return "collect"
+	}
+	return "filter"
 }
 
 // Pos returns the start of the operator.

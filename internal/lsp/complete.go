@@ -603,7 +603,7 @@ func (v *view) reasonItems(c *cursor) []item {
 // not the operand on the operator's left, which says nothing compared with itself. What fits
 // the expected type comes first, the nearest scope first among it.
 func (v *view) operandItems(c *cursor) []item {
-	out := keywordItems("any", "all", "filter", "not", "present", kwTrue, kwFalse)
+	out := keywordItems("any", "all", "filter", "collect", "not", "present", kwTrue, kwFalse)
 	env := v.env(c)
 	if env == nil {
 		return out
@@ -611,8 +611,12 @@ func (v *view) operandItems(c *cursor) []item {
 	want := v.expected(c, env)
 	for i := range out {
 		out[i].typ = keywordTypes[out[i].label]
-		if slices.Contains([]string{"any", "all", "filter"}, out[i].label) {
+		if slices.Contains([]string{"any", "all", "filter", "collect"}, out[i].label) {
 			out[i].snippet = quantifierSnippet(out[i].label, env)
+			if out[i].label == "collect" {
+				// A collect's body is the value per element, not a condition.
+				out[i].snippet = strings.Replace(out[i].snippet, "${3:true}", "${3:${1:x}}", 1)
+			}
 		}
 	}
 	if env.InAssert {

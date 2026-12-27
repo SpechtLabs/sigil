@@ -77,7 +77,7 @@ func sprint(b *strings.Builder, n Node) {
 		sprintBinder(b, n.Op.String(), n.Var.Name, n.Range, n.Body)
 
 	case *FilterExpr:
-		sprintBinder(b, "filter", n.Var.Name, n.Range, n.Body)
+		sprintBinder(b, n.Keyword(), n.Var.Name, n.Range, n.Body)
 
 	default:
 		fmt.Fprintf(b, "<%T>", n)

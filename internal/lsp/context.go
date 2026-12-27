@@ -635,7 +635,7 @@ func (c *cursor) bindersAt(from int) []binder {
 	for i := max(from, 0); i < len(c.toks); i++ {
 		t := c.toks[i]
 		switch t.Kind {
-		case token.KwAny, token.KwAll, token.KwFilter:
+		case token.KwAny, token.KwAll, token.KwFilter, token.KwCollect:
 			if i+2 < len(c.toks) && c.toks[i+1].Kind == token.Ident && c.toks[i+2].Kind == token.KwIn {
 				open = append(open, binder{name: c.toks[i+1].Text, from: i + 3, colon: -1, depth: depth, filter: t.Kind == token.KwFilter})
 			}

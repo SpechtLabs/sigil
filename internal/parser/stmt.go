@@ -379,7 +379,7 @@ func (p *parser) parseArm(subject ast.Expr) *ast.MatchArm {
 		arm.Guard = p.parseExpr(lowest)
 	}
 	p.expect(token.FatArrow, shape)
-	end := p.tok.End
+	var end token.Pos
 	switch p.tok.Kind {
 	case token.LBrace:
 		open := p.tok

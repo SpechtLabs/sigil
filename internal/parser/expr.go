@@ -176,7 +176,7 @@ func (p *parser) checkNeighbor(prev ast.Op) {
 func (p *parser) parsePrefix(minBP int) ast.Expr {
 	switch p.tok.Kind {
 	case token.KwNot:
-		p.requireLevel(minBP, bpNot, "`not`")
+		p.requireLevel(minBP, "`not`")
 		pos := p.tok.Pos
 		p.next()
 		p.after, p.afterPos = ast.OpNot, pos
@@ -192,11 +192,16 @@ func (p *parser) parsePrefix(minBP int) ast.Expr {
 		p.after, p.afterPos = ast.OpPresent, pos
 		return &ast.UnaryExpr{Op: ast.OpPresent, OpPos: pos, X: p.parseExpr(bpNeg)}
 	case token.KwAny, token.KwAll:
-		p.requireLevel(minBP, bpNot, "a quantifier")
+		p.requireLevel(minBP, "a quantifier")
 		return p.parseQuantifier()
 	case token.KwFilter:
-		p.requireLevel(minBP, bpNot, "a filter")
+		p.requireLevel(minBP, "a filter")
 		return p.parseFilter()
+	case token.KwCollect:
+		p.requireLevel(minBP, "a collect")
+		f := &ast.FilterExpr{FilterPos: p.tok.Pos, Each: true}
+		f.Var, f.Range, f.Body = p.parseBinder("a collect is written `collect x in xs: value`")
+		return f
 	case token.KwOne, token.KwExclusive:
 		p.errorTok(p.tok, fmt.Sprintf("`%s` is an operator, not a quantifier", p.tok.Text),
 			fmt.Sprintf("write `a %s in b`; only `any` and `all` start a quantifier", p.tok.Text))
@@ -204,10 +209,10 @@ func (p *parser) parsePrefix(minBP int) ast.Expr {
 	return p.parsePostfix(p.parsePrimary())
 }
 
-// requireLevel fails when a prefix form of the given power appears where
+// requireLevel fails when a prefix form that binds like `not` appears where
 // the surrounding operator demands something tighter.
-func (p *parser) requireLevel(minBP, level int, what string) {
-	if minBP <= level {
+func (p *parser) requireLevel(minBP int, what string) {
+	if minBP <= bpNot {
 		return
 	}
 	msg := what + " can't appear here"

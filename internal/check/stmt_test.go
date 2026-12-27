@@ -129,6 +129,24 @@ when true { deny(reason: a) }`, errs: []string{
 			"4:9: decision `deny` can't be built as a value",
 			"5:9: `environment` is an input, not a struct type",
 		}, help: "did you mean `Actor`? the kind declares: Release, Commit, Service, Actor"},
+		{name: "a collect makes a list of its body's type", src: `policy p: Test@1
+let names = collect r in actor.roles: r
+let owners = collect t in actor.teams: Actor(name: t, teams: [t], roles: names, regions: [])
+let long = collect c in service.counts: c > 3
+when "x" in names and (any o in owners: o.name == "y") and (all l in long: l) {
+  review(reason: service_owner, approvers: collect o in owners: o.name)
+}`, lets: "names owners long"},
+		{name: "a collect is checked like a filter", src: `policy p: Test@1
+let a = collect r in environment: r
+let b = collect r in actor.roles: []
+let c = collect r in actor.roles: nope
+let actor2 = collect actor in actor.roles: actor
+when true { deny(reason: a) }`, errs: []string{
+			"2:22: `collect` needs a list to range over, found string",
+			"3:35: cannot infer the type of `[]`",
+			"4:35: unknown name `nope`",
+			"5:22: `actor` is already the name of an input",
+		}, help: "a collect ranges over a list"},
 		{name: "the guardrails policy", src: `policy deploy.guardrails: Test@1
 param min_soak: duration = 24h
 let eligible = "deployer" in actor.roles and environment == "production"

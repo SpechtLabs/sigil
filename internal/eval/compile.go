@@ -179,9 +179,9 @@ func (c *compiler) structLit(x *ast.StructLit) Expr {
 		throwf(x.Type, "no binding for type %s", x.Type.Name)
 	}
 	type field struct {
-		index []int
 		typ   reflect.Type
 		value Expr
+		index []int
 	}
 	fields := make([]field, len(x.Fields))
 	for i, f := range x.Fields {
@@ -889,6 +889,23 @@ func (c *compiler) filter(x *ast.FilterExpr) Expr {
 	slot, restore := c.scope.bindVar(x.Var.Name)
 	body := c.expr(x.Body)
 	restore()
+	if x.Each {
+		// The list holds the body's value per element, as a literal's
+		// list would.
+		return func(f *Frame) Value {
+			list := norm(rng(f))
+			if !list.IsValid() {
+				return reflect.ValueOf([]any{})
+			}
+			out := make([]any, list.Len())
+			for i := range out {
+				f.step(1)
+				f.slots[slot] = list.Index(i)
+				out[i] = iface(body(f))
+			}
+			return reflect.ValueOf(out)
+		}
+	}
 	return func(f *Frame) Value {
 		list := norm(rng(f))
 		if !list.IsValid() {

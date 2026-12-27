@@ -43,3 +43,4 @@ let t = [Step(
   upstream: "a",
   tags: [],
 ), Step(upstream: "b")]
+let u = collect s in t: s.upstream

@@ -141,5 +141,5 @@ func (c *cursor) operator(from int) {
 
 // binderKeyword reports whether k starts a quantifier or a filter.
 func binderKeyword(k token.Kind) bool {
-	return k == token.KwAny || k == token.KwAll || k == token.KwFilter
+	return k == token.KwAny || k == token.KwAll || k == token.KwFilter || k == token.KwCollect
 }

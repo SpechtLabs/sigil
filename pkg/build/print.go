@@ -150,7 +150,7 @@ func (p *printer) expr(x ast.Expr, s slot, indent int) {
 	case *ast.QuantExpr:
 		p.binder(x.Op.String(), x.Var.Name, x.Range, x.Body, indent)
 	case *ast.FilterExpr:
-		p.binder("filter", x.Var.Name, x.Range, x.Body, indent)
+		p.binder(x.Keyword(), x.Var.Name, x.Range, x.Body, indent)
 	default:
 		p.write("<error>")
 	}

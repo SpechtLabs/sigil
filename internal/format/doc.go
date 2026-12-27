@@ -256,6 +256,9 @@ func (p *printer) match(s *ast.MatchStmt, indent int) {
 // of one statement written without braces stays that way, on the arm's
 // line unless the source broke the line after `=>`.
 func (p *printer) arm(arm *ast.MatchArm, indent int) {
+	if arm == nil {
+		return
+	}
 	head := arm.Pos()
 	switch {
 	case arm.Wild != nil:

@@ -1419,7 +1419,7 @@ func plural(n int) string {
 // quant checks `any x in xs: body` and `all x in xs: body`: a list to
 // range over, a fresh variable of its element type, and a bool body.
 func (c *Checker) quant(x *ast.QuantExpr, env *Env) types.Type {
-	if c.binder(x.Op.String(), "quantifiers range over lists", QuantVar, x.Var, x.Range, x.Body, env) == nil {
+	if c.binder(x.Op.String(), "quantifiers range over lists", QuantVar, x.Var, x.Range, x.Body, env, types.Bool) == nil {
 		return types.Invalid
 	}
 	return types.Bool
@@ -1428,11 +1428,31 @@ func (c *Checker) quant(x *ast.QuantExpr, env *Env) types.Type {
 // filter checks `filter x in xs: body` the way quant does, and has the
 // type of the list it filters.
 func (c *Checker) filter(x *ast.FilterExpr, env *Env) types.Type {
-	l := c.binder("filter", "a filter ranges over a list", FilterVar, x.Var, x.Range, x.Body, env)
+	if x.Each {
+		return c.each(x, env)
+	}
+	l := c.binder("filter", "a filter ranges over a list", FilterVar, x.Var, x.Range, x.Body, env, types.Bool)
 	if l == nil {
 		return types.Invalid
 	}
 	return l
+}
+
+// each checks `collect x in xs: body`: the binder of a filter, with a
+// body of any one type, which is the element type of the list it makes.
+func (c *Checker) each(x *ast.FilterExpr, env *Env) types.Type {
+	if c.binder("collect", "a collect ranges over a list", FilterVar, x.Var, x.Range, x.Body, env, nil) == nil {
+		return types.Invalid
+	}
+	elem := c.info.TypeOf(x.Body)
+	if elem == nil || elem == types.Invalid {
+		return types.Invalid
+	}
+	if untyped(elem) {
+		c.errorf(x.Body, "give the list an element, or build the value from one of the kind's types", "cannot infer the type of `%s`", ast.Sprint(x.Body))
+		return types.Invalid
+	}
+	return &types.List{Elem: elem}
 }
 
 // binder checks the `x in xs: body` of a quantifier or a filter, spelled
@@ -1440,7 +1460,7 @@ func (c *Checker) filter(x *ast.FilterExpr, env *Env) types.Type {
 // bool body. It returns the range's list type, or nil after reporting an
 // error. what says what the form ranges over, for the error on a range
 // that isn't a list.
-func (c *Checker) binder(kw, what string, ent Entity, v *ast.Ident, rng, body ast.Expr, env *Env) *types.List {
+func (c *Checker) binder(kw, what string, ent Entity, v *ast.Ident, rng, body ast.Expr, env *Env, want types.Type) *types.List {
 	t := c.Expr(rng, env)
 	if t == types.Invalid {
 		return nil
@@ -1470,7 +1490,13 @@ func (c *Checker) binder(kw, what string, ent Entity, v *ast.Ident, rng, body as
 		c.info.Shadows = append(c.info.Shadows, v)
 	}
 	c.record(v, l.Elem)
-	if c.ExprAs(body, inner, types.Bool) == types.Invalid {
+	if want == nil {
+		if c.Expr(body, inner) == types.Invalid {
+			return nil
+		}
+		return l
+	}
+	if c.ExprAs(body, inner, want) == types.Invalid {
 		return nil
 	}
 	return l

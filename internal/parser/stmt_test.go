@@ -52,6 +52,8 @@ func TestParseFileStatements(t *testing.T) {
 		{name: "param bound after a map type", src: "policy a: K\nparam m: map<string, int> = {}, min: 1", want: "policy a: K\n  param m: map<string, int> = {}, min: 1"},
 		{name: "param optional type parses", src: "policy a: K\nparam t: ?string", want: "policy a: K\n  param t: ?string"},
 		{name: "let", src: "policy a: K\nlet x = a and b", want: "policy a: K\n  let x = (a and b)"},
+		{name: "collect", src: "policy a: K\nlet s = collect x in xs: Step(a: x)", want: "policy a: K\n  let s = (collect x in xs: Step(a: x))"},
+		{name: "collect in parentheses as an operand", src: "policy a: K\nlet s = \"a\" in (collect x in xs: x.name)", want: "policy a: K\n  let s = (\"a\" in ((collect x in xs: x.name)))"},
 		{name: "struct value", src: "policy a: K\nlet s = Step(upstream: \"b\", until: 80)", want: "policy a: K\n  let s = Step(upstream: \"b\", until: 80)"},
 		{name: "struct value with a keyword field and a trailing comma", src: "policy a: K\nlet s = [Step(kind: 1, when: T(x: []),)]", want: "policy a: K\n  let s = [Step(kind: 1, when: T(x: []))]"},
 		{name: "struct value as an operand", src: "policy a: K\nlet s = Step(a: 1).a + 1", want: "policy a: K\n  let s = (Step(a: 1).a + 1)"},
