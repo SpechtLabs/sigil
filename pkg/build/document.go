@@ -111,8 +111,8 @@ type Alias struct {
 	name   string
 }
 
-// Argument is a named argument of a decision or an invocation, built with
-// [Arg].
+// Argument is a named argument of a decision or an invocation, or a
+// field of a struct value, built with [Arg].
 type Argument struct {
 	x    node
 	name string
@@ -337,8 +337,9 @@ func Max[T any](v T) ParamOption[T] {
 	return ParamOption[T]{v: v, s: callSite("build.Max"), kind: optMax}
 }
 
-// Arg is the argument `name: x` of a decision or an invocation. A
-// decision's reason isn't one; it comes from the [policy.Outcome].
+// Arg is the argument `name: x` of a decision or an invocation, or the
+// field `name: x` of a [Struct] value. A decision's reason isn't one; it
+// comes from the [policy.Outcome].
 func Arg[T any](name string, x Expr[T]) Argument {
 	return Argument{name: name, x: x.n, s: callSite("build.Arg")}
 }

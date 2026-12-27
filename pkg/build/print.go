@@ -147,6 +147,15 @@ func (p *printer) expr(x ast.Expr, s slot, indent int) {
 	case *ast.CallExpr:
 		p.expr(x.Fun, slot{min: levelPostfix}, indent)
 		p.list("(", ")", func() int { return flatWidth(&ast.ListLit{Elems: x.Args}, top) }, len(x.Args), func(i, ind int) { p.expr(x.Args[i], top, ind) })
+	case *ast.StructLit:
+		p.write(x.Type.Name)
+		args := make([]namedArg, len(x.Fields))
+		for i, f := range x.Fields {
+			args[i] = namedArg{name: f.Name.Name, x: f.Value}
+		}
+		q := &printer{flat: true}
+		q.argList(args, 0)
+		p.argList(args, utf8.RuneCountInString(q.b.String()))
 	case *ast.QuantExpr:
 		p.binder(x.Op.String(), x.Var.Name, x.Range, x.Body, indent)
 	case *ast.FilterExpr:
@@ -209,7 +218,7 @@ func (p *printer) binary(x *ast.BinaryExpr, s slot, indent int) {
 	}
 }
 
-// binder prints a quantifier or a filter, spelled kw. A body whose top
+// binder prints a quantifier, a filter or a collect, spelled kw. A body whose top
 // level is `and`, `or` or `xor` gets parentheses, as `sigil fmt` gives
 // it, since the body extends as far right as it can.
 func (p *printer) binder(kw, name string, rng, body ast.Expr, indent int) {

@@ -82,6 +82,55 @@ func TestOperators(t *testing.T) {
 			build.Let(m, "x", build.AnyIn(build.List(build.Field(&in.Actor.Name), build.Lit("root")), build.Field(&in.Actor.Roles)))
 			return 0
 		}},
+		{name: "struct value", want: `let x = Commit(author: actor.name, signed: true, at: now)`, build: func(m *build.ModuleDoc[Request], in *Request) int {
+			build.Let(m, "x", build.Struct[Commit](build.Arg("author", build.Field(&in.Actor.Name)), build.Arg("signed", build.Lit(true)), build.Arg("at", build.Field(&in.Now))))
+			return 0
+		}},
+		{name: "field of a struct value", want: `let x = Commit(author: "a", signed: true, at: now).author == actor.name`, build: func(m *build.ModuleDoc[Request], in *Request) int {
+			c := build.Struct[Commit](build.Arg("author", build.Lit("a")), build.Arg("signed", build.Lit(true)), build.Arg("at", build.Field(&in.Now)))
+			build.Let(m, "x", build.Sel(c, func(c *Commit) *string { return &c.Author }).Eq(build.Field(&in.Actor.Name)))
+			return 0
+		}},
+		{name: "struct value with an optional field left out", want: `let x = Change(id: "c", window: 1h, base: commits[0])`, build: func(m *build.ModuleDoc[Request], in *Request) int {
+			build.Let(m, "x", build.Struct[Change](build.Arg("id", build.Lit("c")), build.Arg("window", build.Lit(time.Hour)), build.Arg("base", build.Index(build.Field(&in.Commits), build.Lit(0)))))
+			return 0
+		}},
+		{name: "struct value with an optional field given", want: `let x = Change(id: "c", window: 1h, approver: owners[actor.name], base: commits[0])`, build: func(m *build.ModuleDoc[Request], in *Request) int {
+			build.Let(m, "x", build.Struct[Change](
+				build.Arg("id", build.Lit("c")),
+				build.Arg("window", build.Lit(time.Hour)),
+				build.Arg("approver", build.Get(build.Field(&in.Owners), build.Field(&in.Actor.Name))),
+				build.Arg("base", build.Index(build.Field(&in.Commits), build.Lit(0))),
+			))
+			return 0
+		}},
+		{name: "long struct value", want: "let x = Person(\n  name: \"a person with a long name, which the line has no room for\",\n  roles: [\"first-role\", \"second-role\"],\n  level: admin,\n)", build: func(m *build.ModuleDoc[Request], _ *Request) int {
+			build.Let(m, "x", build.Struct[Person](
+				build.Arg("name", build.Lit("a person with a long name, which the line has no room for")),
+				build.Arg("roles", build.Lit([]string{"first-role", "second-role"})),
+				build.Arg("level", build.Lit(LevelAdmin)),
+			))
+			return 0
+		}},
+
+		{name: "struct value of a type the kind doesn't have", err: "Go type build_test.Meta isn't a struct type of kind Access", build: func(m *build.ModuleDoc[Request], _ *Request) int {
+			return line(build.Let(m, "x", build.Struct[Meta](build.Arg("source", build.Lit("a")))))
+		}},
+		{name: "struct value of a type that isn't a struct", err: "Go type string isn't a struct type of kind Access", build: func(m *build.ModuleDoc[Request], _ *Request) int {
+			return line(build.Let(m, "x", build.Struct[string]()))
+		}},
+		{name: "struct field the type doesn't have", err: "type Commit has no field nick; it has: author, signed, at", build: func(m *build.ModuleDoc[Request], _ *Request) int {
+			return line(build.Let(m, "x", build.Struct[Commit](build.Arg("nick", build.Lit("a")))))
+		}},
+		{name: "struct field given twice", err: "field author is given twice", build: func(m *build.ModuleDoc[Request], _ *Request) int {
+			return line(build.Let(m, "x", build.Struct[Commit](build.Arg("author", build.Lit("a")), build.Arg("author", build.Lit("b")))))
+		}},
+		{name: "struct field name", err: `field name "an author" isn't an identifier`, build: func(m *build.ModuleDoc[Request], _ *Request) int {
+			return line(build.Let(m, "x", build.Struct[Commit](build.Arg("an author", build.Lit("a")))))
+		}},
+		{name: "struct field with a zero Expr", err: "an operand is the zero build.Expr", build: func(m *build.ModuleDoc[Request], _ *Request) int {
+			return line(build.Let(m, "x", build.Struct[Commit](build.Arg("author", build.Expr[string]{}))))
+		}},
 
 		{name: "zero Expr", err: "an operand is the zero build.Expr", build: func(m *build.ModuleDoc[Request], in *Request) int {
 			return line(build.Let(m, "x", build.Field(&in.Actor.Name).Eq(build.Expr[string]{})))
