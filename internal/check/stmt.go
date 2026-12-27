@@ -291,7 +291,7 @@ type letState struct {
 // types each one, following references to other lets as it meets them so
 // declaration order doesn't matter. A let that reaches itself is a cycle,
 // reported once at the let that closes it. A let named like one in another
-// `when` body is an error even though the two scopes don't overlap: names
+// `when` body or match arm is an error even though the two scopes don't overlap: names
 // are unique per document, so a trace can name every let unambiguously.
 func (c *Checker) lets(lets []*ast.LetStmt, env *Env) {
 	for _, l := range lets {
@@ -299,7 +299,7 @@ func (c *Checker) lets(lets []*ast.LetStmt, env *Env) {
 		if other, taken := c.letStates[name]; taken && other.env != env {
 			if _, visible := env.Lookup(name); !visible {
 				c.errorf(l.Name, "let names are unique in a document, so a trace can name each one; rename one of them",
-					"`%s` is already the name of a let in another `when` body", name)
+					"`%s` is already the name of a let in another `when` body or match arm", name)
 				env.names[name] = Binding{Entity: Let, Type: types.Invalid, Decl: l.Name}
 				continue
 			}

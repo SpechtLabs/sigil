@@ -245,7 +245,7 @@ when true {
 		{name: "scoped let not visible in its condition", src: "policy p: Test@1\nwhen s { let s = true deny(reason: x) }", errs: []string{"2:6: unknown name `s`"}},
 		{name: "scoped let not visible after its body", src: "policy p: Test@1\nwhen true { let s = true }\nwhen s { deny(reason: x) }", errs: []string{"3:6: unknown name `s`"}},
 		{name: "scoped let named like one in another body", src: "policy p: Test@1\nwhen true { let s = true when s { deny(reason: a) } }\nwhen false { let s = false when s { deny(reason: b) } }",
-			errs: []string{"3:18: `s` is already the name of a let in another `when` body"}, help: "let names are unique in a document, so a trace can name each one; rename one of them"},
+			errs: []string{"3:18: `s` is already the name of a let in another `when` body or match arm"}, help: "let names are unique in a document, so a trace can name each one; rename one of them"},
 		{name: "scoped let shadows a top-level let", src: "policy p: Test@1\nlet s = true\nwhen s { let s = false }", errs: []string{"3:14: `s` is already the name of a let"}},
 		{name: "scoped let collides with a later top-level let", src: "policy p: Test@1\nwhen true { let s = false }\nlet s = true", errs: []string{"2:17: `s` is already the name of a let"}},
 		{name: "scoped let shadows an outer scoped let", src: "policy p: Test@1\nwhen true { let s = true when s { let s = false } }", errs: []string{"2:39: `s` is already the name of a let"}},

@@ -247,7 +247,14 @@ func (c *Checker) static(x ast.Expr, env *Env) {
 			c.errorf(n, help, "invocation argument quantifies over input")
 			return false
 		case *ast.FilterExpr:
+			if n.Each {
+				c.errorf(n, help, "invocation argument collects a list")
+				return false
+			}
 			c.errorf(n, help, "invocation argument filters a list")
+			return false
+		case *ast.StructLit:
+			c.errorf(n, help, "invocation argument builds a struct value")
 			return false
 		case *ast.SelectorExpr:
 			if id, ok := n.X.(*ast.Ident); ok {
