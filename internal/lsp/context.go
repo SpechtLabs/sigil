@@ -250,6 +250,12 @@ func (c *cursor) frames(body int) []frame {
 			frames = append(frames, c.opening(i, top))
 		case token.RParen, token.RBracket, token.RBrace:
 			frames = closeFrame(frames)
+		case token.FatArrow:
+			// An arm's body is a statement of its own: what follows `=>`
+			// starts one, whatever the pattern before it was.
+			if level(top.kind) {
+				top.stmt = -1
+			}
 		}
 	}
 	return frames
@@ -271,7 +277,9 @@ func (c *cursor) opening(i int, top *frame) frame {
 		f.kind = frameAssert
 	case bracket == token.LBrace && first == token.KwUse && c.toks[i-1].Kind == token.Dot:
 		f.kind = frameItems
-	case bracket == token.LBrace && first == token.KwWhen && (i-1 == top.stmt || endsOperand(c.toks[i-1])):
+	case bracket == token.LBrace && (first == token.KwWhen || first == token.KwMatch) && (i-1 == top.stmt || endsOperand(c.toks[i-1])):
+		f.kind = frameBody
+	case bracket == token.LBrace && c.toks[i-1].Kind == token.FatArrow:
 		f.kind = frameBody
 	}
 	return f
@@ -306,7 +314,7 @@ func (c *cursor) startsStatement(i int, top *frame) bool {
 	case t.Kind == token.KwLet && c.toks[i-1].Kind == token.KwPub:
 		return false
 	case t.Kind == token.KwUse, t.Kind == token.KwParam, t.Kind == token.KwLet, t.Kind == token.KwPub,
-		t.Kind == token.KwWhen, t.Kind == token.KwAssert:
+		t.Kind == token.KwWhen, t.Kind == token.KwMatch, t.Kind == token.KwAssert:
 		return true
 	case t.Kind == token.Ident && i+1 < len(c.toks) && c.toks[i+1].Kind == token.LParen:
 		return endsOperand(c.toks[i-1])
@@ -343,7 +351,7 @@ func (c *cursor) statement(top *frame) {
 		if c.seen(top.stmt, token.Assign) {
 			c.expr(top.stmt)
 		}
-	case token.KwWhen:
+	case token.KwWhen, token.KwMatch:
 		c.expr(top.stmt)
 	}
 }
