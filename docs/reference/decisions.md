@@ -110,6 +110,7 @@ With `reason: pinned | no_rule_matched | any` on `route`, `pinned` is the kind's
 - An assert names it like a declared reason: `route.must_not_be_stored in outcome`, or `outcome.route.must_not_be_stored` for the candidates; see [Decision values and outcome](/reference/expressions/#decision-values-and-outcome).
 - The host reads it as a string, in `Result.Reason`. In Go, `Decision[T].OpenReason` gives a handle to compare against; see [Decisions and reasons](/reference/go-api/#decisions-and-reasons).
 - The checker can't catch a misspelled reason here, since every name is allowed. The [`similar-reason`](/reference/lints/#similar-reason) lint warns when a reason is one edit away from another reason of the decision.
+- A policy whose constructors of the decision all give one reason says nothing with it. The [`shared-reason`](/reference/lints/#shared-reason) lint warns from three constructors on.
 
 ```text
 gateway/routes.sigil:16:17: error: decision reason must be a bare name

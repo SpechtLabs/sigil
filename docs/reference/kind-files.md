@@ -259,6 +259,7 @@ decision route {
 - In a `collect one` kind, two different reasons that policies declared are a [conflict](/reference/evaluation/#resolution) when both fire at the top rank. The kind can't rank names it doesn't know, so the policy keeps their conditions apart.
 - An open decision reserves nothing. A policy may construct `route(reason: no_rule_matched)` itself, so a result with a declared reason doesn't prove the default produced it. A kind that needs that proof gives the reason to a closed decision.
 - A misspelled reason compiles, as a reason of its own. The [`similar-reason`](/reference/lints/#similar-reason) lint warns about a reason one edit away from another.
+- A policy can give every rule the same reason, which says nothing. The [`shared-reason`](/reference/lints/#shared-reason) lint warns when three or more constructors of the decision in one policy all do.
 - In Go, pass `policy.AnyReason` among the reasons: `policy.NewDecision[RouteData]("route", "pinned", "no_rule_matched", policy.AnyReason)`; see [Decisions and reasons](/reference/go-api/#decisions-and-reasons).
 - Opening a list is a compatible change, and closing one is breaking; see [Versioning](#versioning).
 

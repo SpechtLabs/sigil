@@ -85,6 +85,14 @@
             "error"
           ]
         },
+        "shared-reason": {
+          "description": "Every constructor a policy has of an open decision, three or more, gives the same reason. Default warn.",
+          "enum": [
+            "off",
+            "warn",
+            "error"
+          ]
+        },
         "similar-reason": {
           "description": "A reason a policy declares on an open decision is one edit away from another reason of the decision. Default warn.",
           "enum": [

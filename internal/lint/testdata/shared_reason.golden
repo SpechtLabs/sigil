@@ -1,0 +1,13 @@
+warn shared-reason (declared)
+declared.sigil:6:17: warning: all 4 route constructors in declared give the reason pinned [shared-reason]
+  |
+6 |   route(reason: pinned, target: "bedrock")
+  |                 ^^^^^^
+  = help: route takes any reason, so give each rule its own, one that says why the rule exists; the result then tells the rules apart
+
+warn shared-reason (routes)
+routes.sigil:6:17: warning: all 3 route constructors in routes give the reason matched [shared-reason]
+  |
+6 |   route(reason: matched, target: "bedrock")
+  |                 ^^^^^^^
+  = help: route takes any reason, so give each rule its own, one that says why the rule exists; the result then tells the rules apart

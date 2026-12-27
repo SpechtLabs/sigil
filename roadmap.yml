@@ -602,8 +602,8 @@ milestones:
         requirement: SHOULD
         description: |
           `unused-import`, `unused-let`, `shadowed-kind-name`, `gated-assert`, `gated-deny`,
-          `duplicate-invocation`, `similar-reason`, `qualified-imports` and `path-matches-name`,
-          reported by `sigil check`, with levels set per repository in `sigil.yaml`.
+          `duplicate-invocation`, `similar-reason`, `shared-reason`, `qualified-imports` and
+          `path-matches-name`, reported by `sigil check`, with levels set per repository in `sigil.yaml`.
         reference: https://github.com/SpechtLabs/sigil/blob/main/docs/reference/lints.md
       - title: policytest package for go test
         state: DONE

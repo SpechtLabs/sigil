@@ -1,0 +1,24 @@
+kind Routing version 1
+
+input model: string
+input tenant: string
+input region: string
+
+decision block {
+  reason: any
+}
+
+decision route {
+  reason: pinned | no_rule_matched | any
+  target: string = "default"
+}
+
+decision log {
+  reason: audit | sampled
+}
+
+collect one
+precedence block > route > log
+precedence route: pinned > no_rule_matched
+
+default route(reason: no_rule_matched)

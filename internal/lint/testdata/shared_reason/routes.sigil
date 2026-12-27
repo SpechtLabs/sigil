@@ -1,0 +1,39 @@
+// Three rules of an open decision that all give one reason: the reason
+// says nothing about which rule routed the request.
+policy routes: Routing@1
+
+when tenant == "bank" {
+  route(reason: matched, target: "bedrock")
+}
+
+when model == "legacy" {
+  route(reason: matched, target: "azure")
+}
+
+when region == "eu" {
+  when model == "sol" {
+    route(reason: matched, target: "eu")
+  }
+}
+
+// Two constructors with one reason are two branches that mean the same.
+when tenant == "sandbox" {
+  block(reason: sandbox)
+}
+
+when tenant == "lab" {
+  block(reason: sandbox)
+}
+
+// A closed decision is the kind's to name, whatever the count.
+when model == "sol" {
+  log(reason: sampled)
+}
+
+when model == "luna" {
+  log(reason: sampled)
+}
+
+when model == "terra" {
+  log(reason: sampled)
+}

@@ -1,0 +1,27 @@
+// Not reported: the rules name their own reasons, or one of several
+// differs. A reason the kind declares counts like any other.
+policy named: Routing@1
+
+when tenant == "bank" {
+  route(reason: must_not_be_stored, target: "bedrock")
+}
+
+when model == "legacy" {
+  route(reason: pinned, target: "azure")
+}
+
+when region == "eu" {
+  route(reason: must_not_be_stored, target: "eu")
+}
+
+when tenant == "sandbox" {
+  block(reason: sandbox)
+}
+
+when tenant == "lab" {
+  block(reason: sandbox)
+}
+
+when tenant == "trial" {
+  block(reason: trial_expired)
+}

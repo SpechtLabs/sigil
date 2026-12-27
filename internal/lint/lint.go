@@ -20,6 +20,8 @@
 //     arguments, in any order, other than in two arms of one match.
 //   - similar-reason: a reason a policy declares on an open decision is
 //     one edit away from another reason of the decision.
+//   - shared-reason: every constructor a policy has of an open decision,
+//     three or more, gives the same reason.
 //   - qualified-imports: a selective import is used. Off by default.
 //   - path-matches-name: a document's name doesn't match its file's path.
 //     Off by default.
@@ -60,6 +62,7 @@ const (
 	GatedDeny           = "gated-deny"
 	DuplicateInvocation = "duplicate-invocation"
 	SimilarReason       = "similar-reason"
+	SharedReason        = "shared-reason"
 	QualifiedImports    = "qualified-imports"
 	PathMatchesName     = "path-matches-name"
 )
@@ -74,6 +77,7 @@ var All = []Lint{
 	{Name: GatedDeny, Default: Warn, Summary: "A policy holding constructors of the decision a `collect one` kind ranks highest is invoked under `when` or in a match arm and isn't required."},
 	{Name: DuplicateInvocation, Default: Warn, Summary: "A policy is invoked twice with the same arguments, in any order, other than in two arms of one match."},
 	{Name: SimilarReason, Default: Warn, Summary: "A reason a policy declares on an open decision is one edit away from another reason of the decision."},
+	{Name: SharedReason, Default: Warn, Summary: "Every constructor a policy has of an open decision, three or more, gives the same reason."},
 	{Name: QualifiedImports, Default: Off, Summary: "A selective import is used."},
 	{Name: PathMatchesName, Default: Off, Summary: "A document's name doesn't match its file's path."},
 }
@@ -478,15 +482,22 @@ func (l *linter) reasons(d *bundle.Document, stmts []ast.Stmt) {
 		return
 	}
 	var uses []reasonUse
+	given := map[string][]*ast.Ident{} // the reason of each constructor of an open decision, by decision, in source order
 	add := func(dec *kind.Decision, id *ast.Ident) {
 		if dec != nil && dec.Open && !dec.HasReason(id.Name) {
 			uses = append(uses, reasonUse{d: dec, id: id})
 		}
 	}
+	construct := func(dec *kind.Decision, id *ast.Ident) {
+		add(dec, id)
+		if dec != nil && dec.Open {
+			given[dec.Name] = append(given[dec.Name], id)
+		}
+	}
 	walkStmts(stmts, func(s ast.Stmt) {
 		if call, ok := s.(*ast.CallStmt); ok {
 			if id := d.Info.Reasons[call]; id != nil {
-				add(d.Info.Constructors[call], id)
+				construct(d.Info.Constructors[call], id)
 			}
 		}
 		eachExpr(d, s, func(x ast.Expr) {
@@ -500,6 +511,7 @@ func (l *linter) reasons(d *bundle.Document, stmts []ast.Stmt) {
 	})
 	sort.SliceStable(uses, func(i, j int) bool { return uses[i].id.Pos().Offset < uses[j].id.Pos().Offset })
 	l.similarReasons(d, uses)
+	l.sharedReasons(d, given)
 }
 
 // reasonRef returns the decision whose reason the selector x names in an
@@ -554,6 +566,29 @@ func (l *linter) similarReasons(d *bundle.Document, uses []reasonUse) {
 			l.reportf(SimilarReason, d, u.id, fmt.Sprintf("did you mean `%s`? %s", known[i].name, why),
 				"reason %s is one edit away from %s, a reason of %s on line %d", name, known[i].name, dec.Name, known[i].line)
 		}
+	}
+}
+
+// sharedReasonMin is how many constructors of one decision a policy needs
+// before one reason on all of them is reported: two rules that mean the
+// same thing share a reason by design, and a third makes it a pattern.
+const sharedReasonMin = 3
+
+// sharedReasons reports each open decision whose constructors in the
+// document, three or more, all give one reason. The decision takes any
+// reason so that each rule can say why it exists; one reason on every
+// rule tells the host, the trace and a metric nothing about which rule
+// decided. A closed decision is left alone: the kind chose its reasons,
+// and may have declared only one. given holds the reasons by decision.
+func (l *linter) sharedReasons(d *bundle.Document, given map[string][]*ast.Ident) {
+	for _, dec := range l.o.Kind.Decisions {
+		ids := given[dec.Name]
+		if len(ids) < sharedReasonMin || slices.ContainsFunc(ids, func(id *ast.Ident) bool { return id.Name != ids[0].Name }) {
+			continue
+		}
+		l.reportf(SharedReason, d, ids[0],
+			fmt.Sprintf("%s takes any reason, so give each rule its own, one that says why the rule exists; the result then tells the rules apart", dec.Name),
+			"all %d %s constructors in %s give the reason %s", len(ids), dec.Name, d.Name, ids[0].Name)
 	}
 }
 
