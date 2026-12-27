@@ -14,6 +14,7 @@ A complete team policy is in [Per-team policies](/guides/team-policies/#compose-
 | Statement                                                         | Where               | Meaning                                                                                          |
 | ----------------------------------------------------------------- | ------------------- | ------------------------------------------------------------------------------------------------ |
 | `policy <name>: <Kind>@<N>`                                       | first statement     | Names the policy, the kind it implements and the kind version it was written against             |
+| `module <name>[: <Kind>@<N>]`                                     | first statement     | Names a [module](#modules), and its kind and version unless it's a module without a kind        |
 | `use <path>`                                                      | after the header    | Imports names from another policy or module. Never adds rules by itself                          |
 | `param <name>: <type> [= <expr>] [, min: <expr>] [, max: <expr>]` | top level           | Typed input set at instantiation. No default means required; bounds limit what a caller may bind |
 | `[pub] let <name> = <expr>`                                       | top level or nested | Named, reusable expression. `pub` lets other documents import it; only at the top level          |
@@ -60,7 +61,7 @@ use deploy.common.{owns_service as owner}     // selective with alias
 
 - The last path segment is the bound name unless `as` renames it.
 - A path names a document in the bundle: `use deploy.common` finds the document whose header is `module deploy.common`, in whichever file it lives. See [Name resolution](/reference/bundles/#name-resolution).
-- The imported document must implement the same kind. Importing a module or policy written for another kind, or a kind document, is a compile error.
+- The imported document must be written against the same kind, or be a [module without a kind](#modules-without-a-kind). Importing a module or policy written against another kind, or a kind document, is a compile error.
 - Imports come right after the header, before any `param`, `let`, rule or invocation.
 - An imported name that collides with an input, host function, param, `let` or another import is a compile error. Nothing shadows silently.
 - There are no wildcard imports. Every name used in a document is either defined there or listed in a `use`.
@@ -390,7 +391,7 @@ pub let eligible = "deployer" in actor.roles
 
 A module is a document of shared, typed matchers. It has no rules and no params, so importing from it can never change a decision by itself.
 
-- The header names the kind and pins a kind version the same way a policy's does. The `let`s read inputs and type-check against them.
+- The header names the kind and pins a kind version the same way a policy's does. The `let`s read inputs and type-check against them. A header with no kind makes a [module without a kind](#modules-without-a-kind).
 - A module may contain `use` and `let` statements only. `param`, `when`, `match`, `assert`, decision constructors and invocations are compile errors.
 - A module may `use` other modules.
 - Only `pub let`s are exported. A module's other lets are private helpers for its own `pub let`s.
@@ -402,6 +403,41 @@ deploy/common.sigil:3:1: error: a module can't contain `param`
 3 | param min_soak: duration = 24h
   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
   = help: a module holds only imports and lets; rules, params and invocations belong in a policy
+```
+
+### Modules without a kind
+
+```sigil
+module gateway.names
+
+pub let platform_team = "platform"
+pub let min_soak = 24h
+```
+
+A module whose header names no kind holds constants that documents of every kind import. A host with several kinds keeps the names they share, such as a team's name or a limit, in one place.
+
+- The header is `module` and the name, with no `:`, kind or pin.
+- Its `let`s are built from literals, its own `let`s and the `let`s of other modules without a kind. It has no inputs, enum values, types or host functions, since those come from a kind.
+- It may `use` only modules without a kind. Policies and modules of every kind may `use` it, the same way they import any module.
+- A kind's own types still apply at the importing side: `release.soak < min_soak` type-checks in a policy because `min_soak` is a `duration`.
+- It's checked once, whichever kinds import it, and it's part of every kind's bundle. An error in it fails the loads that reach it; see [What a load checks](/reference/bundles/#what-a-load-checks).
+
+```text
+shared/limits.sigil:5:20: error: unknown name `soak`
+  |
+5 | pub let min_soak = soak
+  |                    ^^^^
+  = help: a module without a kind holds constants: literals, its own lets and the lets of other modules without a kind; inputs, enum values and host functions come from a kind, so name it in the header, `module <name>: Kind@N`
+```
+
+A document that imports across kinds gets an error that points at the fix:
+
+```text
+deploy/gate.sigil:3:5: error: `access.words` is written against another kind, Grant
+  |
+3 | use access.words
+  |     ^^^^^^^^^^^^
+  = help: a document imports documents of its own kind and modules without a kind; move what both kinds share to a module without a kind, `module <name>`
 ```
 
 ## Identifiers

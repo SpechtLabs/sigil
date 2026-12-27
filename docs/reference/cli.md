@@ -42,20 +42,21 @@ cat policies.sigil | sigil eval --input release.json --policy payments.productio
 | A directory | Every `*.sigil` file below it, at any depth, and for `test` every [test file](/reference/test-files/) too. Entries whose names start with `.` are skipped, as the [loader](/reference/bundles/#loading-files) skips them, so a mounted ConfigMap volume reads as its keys. Symbolic links are followed |
 | `-` | One stream from stdin, which may hold several documents. `eval` then needs `--input` naming a file, since stdin can't hold both |
 
-- Documents from all arguments form one bundle, indexed by the names in their headers, as the host's `Load` does. A name defined in two files is an error here too, even when the two documents are of different kinds.
+- Documents from all arguments form one bundle, indexed by the names in their headers, as the host's `Load` does. A name defined in two files is an error here too, even when the two documents are of different kinds, as it is for a host that loads [several kinds from one bundle](/reference/bundles/#one-bundle-many-kinds).
 - Every file is read and parsed once, however many arguments name it, and a parse error is reported once.
 - There's no Go-style `./...`: a bundle isn't a package per directory, so there's nothing a non-recursive mode would select. To narrow a run, name the files or directories.
 - `-R` (`--recursive`) is still accepted by `check`, `eval` and `explain` and does nothing, since directories are always read recursively. It prints a deprecation notice.
 
 ### Kinds
 
-Each policy's and module's header names its kind, `policy payments.production: DeployApproval@1`. The command finds that kind in these sources, in this order:
+Each policy's header names its kind, `policy payments.production: DeployApproval@1`, and so does a module's, unless it's a [module without a kind](/reference/policy-files/#modules-without-a-kind). The command finds that kind in these sources, in this order:
 
 1. The kinds linked into a [host binary](#host-functions-and-host-binaries).
 2. The kind documents in the files `--kind` (`-k`) names, and in the files the `kinds` key of [the configuration file](/reference/config/) lists. Repeat `--kind` for several kind files.
 3. The kind documents among the inputs, the paths before the `--trusted` paths: a kind file in a directory argument, or a kind document in the same file as the policies, separated by `---`.
 
 - One run can hold documents of several kinds. Each document is checked, compiled and evaluated against its own kind.
+- A module without a kind needs no kind file. It's checked once, on its own, and is part of every kind's bundle.
 - A kind file named with `--kind` contributes only its kind documents. Its other documents count only when the file is also among the inputs.
 - The same kind from two sources must be identical, so a kind file both named with `--kind` and found in `.` is fine. A kind document that differs from one in an earlier source, in the order above, is an error at the later one. A `--kind` file that differs from a linked kind fails the command with `doesn't match the kind DeployApproval linked into this binary`, a stale export.
 - The inputs' kind documents are checked like every other document, so `sigil check` reports an error in a kind file too.
@@ -73,6 +74,16 @@ The root policy:
 
 - `eval` needs a root policy; `check`, `fmt` and `test` don't.
 - If the bundle holds exactly one policy, that's the root, so a single-file bundle needs no flag. Otherwise `--policy` (`-p`) names it, and leaving it out is an error that lists the policies found.
+- `--roots KIND` takes the [roots of a kind](/reference/bundles/#roots) together instead of one policy, as a host's [`LoadRoots`](/reference/go-api/#loadroots) does. `check` and `eval` take the flag, and a test file takes a [`roots:`](/reference/test-files/) key. A kind no policy is written against is an error that lists the kinds found:
+
+```text
+$ sigil eval --input release.json --roots Gates
+Error: no policy is written against kind Gates
+
+What you can do
+  • did you mean "Gate"? the bundle's policies are written against: Gate, Grant
+```
+
 - `explain` is the exception: `--policy` also takes a pattern such as `'payments.*'`, and without it `explain` explains every policy in the bundle, one after another.
 - In a pattern, `*` matches any run of characters, dots included. A pattern that matches nothing is an error.
 
@@ -280,6 +291,7 @@ sigil check [PATH...] [flags]
 | `--require` | none | Policy every root must invoke unconditionally. Repeatable |
 | `--trusted` | none | File or directory read as trusted, as `policy.Trusted` reads a source: no other document may define a name it defines, and the `--require` policies must come from it. Repeatable |
 | `-p`, `--policy` | every policy | Name or pattern of the policies to check, with what they use; the roots for `--require`. Repeatable |
+| `--roots` | none | Kind whose policies are checked, with what they use, and whose roots are compiled together. Repeatable |
 | `--config` | the nearest [configuration file](/reference/config/#finding-the-file) | File with the [kind files, trusted paths, requirements and lint levels](/reference/config/), in YAML, JSON or TOML by its extension |
 
 - Needs host function signatures from the kind file, not their implementations.
@@ -293,7 +305,7 @@ sigil check [PATH...] [flags]
 `--policy` narrows the check to the policies it matches and every document they use, directly or through the documents they use, trusted ones included:
 
 - Only those policies are compiled, and only the diagnostics and lint findings in those documents are reported, along with a second definition of one of their names. A parse error outside every document counts when it's in one of their files.
-- An error elsewhere in the bundle doesn't stop them from compiling, so `check --policy 'payments.*'` passes while another team's policy is broken. The host's `Load` fails on any error in the bundle, so CI also runs `check` without `--policy`.
+- An error elsewhere in the bundle doesn't stop them from compiling, so `check --policy 'payments.*'` passes while another team's policy is broken. The host's `Load` of one root [checks the same documents](/reference/bundles/#what-a-load-checks), so `check --policy payments.production` passes when `Load(fsys, "payments.production")` loads. One difference remains: text outside every document, such as a header that doesn't parse, fails every load in a host, and `check --policy` reports it only when it's in one of those policies' files. CI runs `check` without `--policy` too, which reports every error in every document.
 - A pattern that matches no policy is an error that lists the policies found:
 
 ```text
@@ -304,6 +316,26 @@ What you can do
   • the bundle defines: deploy.guardrails, deploy.production, payments.production
 ```
 
+`--roots KIND` checks what a host's [`LoadRoots`](/reference/go-api/#loadroots) loads for that kind:
+
+- The scope is every policy written against the kind and every document they use. A module no policy of the kind uses, and the documents of other kinds, are outside it, so `check --roots Gate` passes while a `Grant` policy is broken.
+- The kind's [roots](/reference/bundles/#roots) are compiled together as well as one by one, with their params unbound. This catches what only the union shows.
+- Repeat the flag for several kinds. With `--policy`, the check covers both scopes.
+- A host's `LoadRoots` also needs a value for every root's param, which `check` doesn't know. `sigil eval --roots` and a test file with `roots:` compile the roots with their defaults, as a host without `Params` does.
+
+```text
+$ sigil check --roots Grant
+access/oncall.sigil:3:18: error: unknown name `role`
+  |
+3 | when "oncall" in role {
+  |                  ^^^^
+  = help: did you mean `roles`?
+
+✗ checked 7 files, 1 error
+$ sigil check --roots Gate
+✓ checked 7 files, no problems found
+```
+
 Requirements come from the `require` key of [the configuration file](/reference/config/), one entry per required policy with its trusted paths and roots, or from `--require`, `--trusted` and `--policy`. `--require` replaces `require` for that run. `--trusted` adds to the file's `trusted` and keeps `require`, so on its own it requires nothing. `--policy` keeps `require` and narrows each entry's roots to the policies it matches, so `check --policy 'payments.*'` still requires the guardrails of `payments.production`; an entry whose roots `--policy` leaves out is skipped. The flags:
 
 - `--require` makes the check a host makes with [`policy.Require`](/reference/go-api/#require): every root policy must invoke the named policy unconditionally, through top-level invocations only. Repeat it to require several.
@@ -311,6 +343,7 @@ Requirements come from the `require` key of [the configuration file](/reference/
 - With `--require`, `--trusted` also does what [`policy.From`](/reference/go-api/#from) does: each required policy must be defined below the `--trusted` paths, and everything it imports and invokes resolves there first.
 - A file under a trusted path is read as trusted only, even when a path argument also holds it, so `--trusted deploy/ .` reads `deploy/` once.
 - The policies `--policy` matches are the roots of every `--require`. Without it, the roots are the bundle's policies that no other policy invokes, apart from the required ones.
+- Each root must invoke the required policy itself, with or without `--roots`. That's the check for a host that loads one root per team with `Load`. A host that loads a kind's roots together with `LoadRoots` needs less: there, the requirement holds when any root invokes the policy unconditionally, since every root takes part in every evaluation.
 - A required policy applies to the roots of its own kind. A `--require` name no document defines applies to every root, which then fails for not invoking it; in the configuration file, it's an error at the entry.
 - Trusted documents, from `--trusted` or the configuration file, aren't part of the bundle, so they're never roots.
 
@@ -374,6 +407,7 @@ sigil eval [PATH...] [--input FILE] [flags]
 | `-i`, `--input` | stdin | Input document, JSON or YAML, to evaluate against, or `-` for stdin |
 | `-k`, `--kind` | none | Kind file the inputs don't hold. Repeatable. See [Kinds](#kinds) |
 | `-p`, `--policy` | the bundle's only policy | Name of the policy to evaluate; required when the bundle holds more than one |
+| `--roots` | none | Kind whose [roots](/reference/bundles/#roots) are evaluated together, instead of one policy. Not with `--policy` |
 | `--config` | the nearest [configuration file](/reference/config/#finding-the-file) | File with the [kind files and trusted paths](/reference/config/) to load, in YAML, JSON or TOML by its extension |
 | `--stubs` | none | YAML or JSON file of host function [stubs](/reference/test-files/#stubs), keyed by function name |
 | `--stub` | none | `NAME=VALUE`: the host function `NAME` returns `VALUE`, JSON or YAML, whatever its args. Repeatable |
@@ -383,6 +417,17 @@ sigil eval [PATH...] [--input FILE] [flags]
 - A policy that reaches a host function call needs a [host binary](#host-functions-and-host-binaries) or a stub of the function. `--stub` flags apply after the `--stubs` file, in order, and a later stub of a function replaces an earlier one. A stub replaces a linked function too.
 - A stub that doesn't parse or doesn't fit the kind fails the command before anything is evaluated, with every problem listed, a file's at its line.
 - Only the problems of the policy, the documents it uses and the kind documents stop the evaluation: `payments.production` evaluates while another team's policy in the bundle is broken, which `sigil check` reports.
+- With `--roots`, the result is named `roots:` and the kind, and the trace holds the candidates of every root. Every policy of the kind has to check. `eval` binds no params, so a root's param needs a default; one without fails with `` param `min_soak` of root deploy.soak has no value ``.
+
+```text
+$ sigil eval --input release.json --roots Gate
+roots:Gate: deny(reason: soak_too_short)
+
+trace: 2 candidates
+  * deny(reason: soak_too_short)  deploy/guardrails.sigil:6:3
+      when soak < min_soak
+    approve(reason: platform)     deploy/platform.sigil:6:3
+```
 
 ```text
 $ sigil eval --input owner-deploy.json --policy payments.production deploy_approval.sigil deploy/ payments/
@@ -666,7 +711,7 @@ FAIL  payments/production_test.yaml  1 of 3 cases failed
 | Field | Holds |
 | --- | --- |
 | `file` | The test file |
-| `policy` | The policy it tests |
+| `policy` | The policy it tests, or `roots:` and the kind for a file with [`roots`](/reference/test-files/#format) |
 | `error` | Why the file couldn't run: unreadable, invalid, or its policy doesn't compile |
 | `cases` | The cases `--run` selects, in file order |
 | `cases[].name` | The case's name |

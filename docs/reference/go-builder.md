@@ -519,6 +519,7 @@ func Check[In any](k *policy.Kind[In], base fs.FS, docs ...Doc) error
 - `Write` never removes a file. A document that was renamed or dropped leaves its old file behind, which `Diff` doesn't see.
 - `Check`: `base` holds the documents written by hand and may be nil. A rendered document replaces a file of `base` at the same path. Modules are checked like policies, so a module needs no policy that imports it. Lints don't run.
 - `Check`: a document built for another kind than `k` is an error.
+- `Check`: `base` may hold documents of other kinds, as [a bundle does](/reference/bundles/#one-bundle-many-kinds). `Check` passes over them, checks the ones written against `k` and the modules without a kind, and still counts their names, so a rendered document can't take one.
 
 ### `DriftError`
 

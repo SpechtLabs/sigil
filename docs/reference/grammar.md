@@ -170,8 +170,10 @@ In `use deploy.common.{cleared}`, the `.` before `{` follows the last path segme
 
 ```text
 ModuleDoc    ::= ModuleHeader UseStmt* LetStmt*
-ModuleHeader ::= "module" PolicyName ":" Ident ( "@" Int )?   /* the checker requires the pin */
+ModuleHeader ::= "module" PolicyName ( ":" Ident ( "@" Int )? )?   /* with a kind, the checker requires the pin */
 ```
+
+A header without `: Kind@N` starts a [module without a kind](/reference/policy-files/#modules-without-a-kind). The parser takes a header as that form when the name is followed by `use`, `let` or `pub`, by the end of the document, or by a token on a later line. Anything else on the header's line is a parse error that expects the `:`.
 
 A module contains nothing but imports and `let`s. A `param`, `when`, `match`, `assert` or call in a module is a parse error with a hint that it belongs in a policy.
 

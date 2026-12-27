@@ -41,7 +41,8 @@ cases:
 
 | Key | Holds |
 | --- | --- |
-| `policy` | The root policy the cases evaluate. Required |
+| `policy` | The root policy the cases evaluate. Required, unless the file has `roots` |
+| `roots` | A kind's name, instead of `policy`: the cases evaluate the [roots of the kind](/reference/bundles/#roots) together, as a host's [`LoadRoots`](/reference/go-api/#loadroots) loads them |
 | `stubs` | Host functions every case stubs; see [Stubs](#stubs) |
 | `cases` | The list of cases |
 | `cases[].name` | The case's name, which `--run` matches and failures report. Required and unique in the file |
@@ -49,6 +50,23 @@ cases:
 | `cases[].input_file` | A file holding the input; see [Inputs](#inputs) |
 | `cases[].expect` | What the case expects; see [Expectations](#expectations) |
 | `cases[].stubs` | The case's own stubs, each replacing the file's stub of the same function; see [Stubs](#stubs) |
+
+A file for a host that loads a kind's roots together names the kind:
+
+```yaml
+roots: Gate
+cases:
+  - name: a short soak is denied by one root
+    input: {soak: 2h, team: platform}
+    expect:
+      decision: deny
+      reason: soak_too_short
+```
+
+- A file holds `policy` or `roots`, never both: `the test file names a policy and the roots of a kind`.
+- Results name the union `roots:Gate`, in the text output and in the `policy` field of the JSON and YAML records.
+- `sigil test` compiles the roots with their params' defaults, so a root's param without one fails the file. `policytest.Run` passes the host's [`policy.Params`](/reference/go-api/#load-options) on.
+- A kind no policy is written against fails the file with `no policy is written against kind Gates`. Under `policytest.Run`, `roots` must name the kind `Run` was given.
 
 Everything a test file names is checked against the kind before anything runs, its [stubs](#stubs) included. An unknown key, decision, reason or payload field is an error with a did-you-mean hint:
 

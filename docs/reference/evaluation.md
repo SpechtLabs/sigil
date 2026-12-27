@@ -227,6 +227,12 @@ payments/production.sigil:10:3: error: deploy.guardrails must be invoked uncondi
    = help: the host requires deploy.guardrails for every DeployApproval policy; move the call to the top level
 ```
 
+With [`LoadRoots`](/reference/go-api/#loadroots), the roots of a kind evaluate together, as one policy that invokes each of them at the top level:
+
+- A required policy must be reachable that way from one of the roots. One root is enough, since every root's rules take part in every evaluation.
+- A required policy of the bundle that no policy invokes is a root itself, so it's reached. One from a [trusted source](/reference/bundles/#trusted-sources) is never a root, so a root has to invoke it.
+- No root that reaches it fails the load with `no root of DeployApproval invokes deploy.audit`, and a root that invokes it only under `when` with the error above.
+
 Why protection is explicit: [Composition without templating](/understanding/composition/).
 
 ## Lets

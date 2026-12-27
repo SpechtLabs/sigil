@@ -525,6 +525,16 @@ milestones:
         description: |
           Takes required policies, and everything they use, from a trusted source, and makes a
           bundle document that claims a trusted name a compile error.
+      - title: One bundle for several kinds
+        state: DONE
+        requirement: SHOULD
+        description: |
+          `policy.ReadBundle` reads and parses a source once, and each kind compiles its own
+          policies from it. `LoadRoots` compiles every policy of a kind that no other policy
+          invokes as one union. A load checks only what its roots reach, so a kind fails alone.
+          Modules without a kind hold the constants that kinds share. The CLI follows with
+          `check --roots`, `eval --roots` and `roots:` in test files.
+        reference: https://github.com/SpechtLabs/sigil/blob/main/docs/reference/bundles.md
       - title: Cycle detection
         state: DONE
         requirement: MUST
