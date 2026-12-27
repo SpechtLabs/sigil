@@ -2,6 +2,7 @@
 
 [
   (block)
+  (match_body)
   (import_list)
   (field_list)
   (decision_body)
@@ -9,6 +10,7 @@
   (legacy_reason_list)
   (call_arguments)
   (arguments)
+  (struct_fields)
   (parameter_types)
   (list_literal)
   (map_literal)

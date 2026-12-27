@@ -35,7 +35,7 @@ type Style = keyof typeof sigil | "string" | "comment" | "number" | null;
 const ID = "[A-Za-z_][A-Za-z0-9_]*";
 const NAME = `${ID}(?:\\.${ID})*`;
 const KEYWORDS =
-  "policy|module|use|as|param|let|pub|when|assert|kind|version|enum|type|input|fn|decision|precedence|collect|default|conflict";
+  "policy|module|use|as|param|let|pub|when|match|if|assert|kind|version|enum|type|input|fn|decision|precedence|collect|default|conflict";
 const WORD_OPERATORS = "and|or|xor|not|in|all|any|filter|one|exclusive|has|like|matches|present";
 
 // The grammar's patterns, anchored at the stream's position. Each capture
@@ -62,6 +62,12 @@ const PARAM_BOUND = re(`(,)\\s*\\b(min|max)\\s*(:)`);
 const FIELD_LABEL = re(`(${ID})\\s*(:)`);
 const REASON_FIELD = re(`(reason)\\s*(:)`);
 const MEMBER = re(`(\\?\\.|\\.)\\s*(${ID})`);
+// `collect x in xs: value` in a policy; `collect one` and `collect all` in a kind are COLLECT's.
+const COLLECT_EXPRESSION = re(`collect\\b(?=\\s+${ID}\\s+in\\b)`);
+// The `_` of a match arm that fits every subject, before `=>` or a guard.
+const WILDCARD = /^_(?=\s*(?:=>|if\b))/;
+// A struct value, `Step(upstream: "bedrock")`: only the capital letter tells a type from a function.
+const STRUCT_VALUE = re(`([A-Z][A-Za-z0-9_]*)\\s*(\\()`);
 const CALL = re(`(?!(?:${KEYWORDS}|${WORD_OPERATORS}|true|false|outcome)\\b)(${ID})\\s*(\\()`);
 const NAMED_ARGUMENT = re(`(${ID})\\s*(:)`);
 
@@ -87,7 +93,7 @@ type Region =
   | "fn" // fn f(types) -> type
   | "typed" // input and param types
   | "use-braces" // use m.{a, b as c}
-  | "call" // f(...)
+  | "call" // f(...) and a struct value, T(field: ...)
   | "group" // (...)
   | "string" // "..."
   | "raw"; // `...`
@@ -308,16 +314,19 @@ function expression(stream: StringStream, state: State): Style | undefined {
   if (stream.match(DURATION) || stream.match(FLOAT) || stream.match(INTEGER)) return "number";
   if (stream.match(INVALID_NUMBER)) return "sgInvalid";
   if (captures(stream, state, MEMBER, ["sgPunctuation", "sgDefinition"])) return drain(stream, state);
+  if (stream.match(COLLECT_EXPRESSION)) return "sgOperator";
+  if (!/[A-Za-z0-9_.]/.test(stream.string.charAt(stream.pos - 1)) && stream.match(WILDCARD)) return "sgKeyword";
   if (stream.match(KEYWORD)) return "sgKeyword";
   if (stream.match(WORD_OPERATOR)) return "sgOperator";
   if (stream.match(CONSTANT)) return "sgKeyword";
   if (stream.match(BUILTIN)) return "sgBuiltin";
+  if (captures(stream, state, STRUCT_VALUE, ["sgType", "sgPunctuation"], "call")) return drain(stream, state);
   if (captures(stream, state, CALL, ["sgName", "sgPunctuation"], "call")) return drain(stream, state);
   if (stream.eat("(")) {
     state.regions.push("group");
     return "sgPunctuation";
   }
-  if (stream.match(/^(?:\?\?|==|!=|<=|>=|->|[<>+-])/)) return "sgOperator";
+  if (stream.match(/^(?:=>|\?\?|==|!=|<=|>=|->|[<>+-])/)) return "sgOperator";
   if (stream.eat("?")) return "sgOperator";
   if (stream.match(/^[=|@,:]/)) return "sgPunctuation";
   return undefined;

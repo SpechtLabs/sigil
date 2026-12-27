@@ -260,10 +260,13 @@
         { "include": "#raw-string" },
         { "include": "#number" },
         { "include": "#member" },
+        { "include": "#collect-expression" },
+        { "include": "#wildcard" },
         { "include": "#keyword" },
         { "include": "#word-operator" },
         { "include": "#constant" },
         { "include": "#builtin-type" },
+        { "include": "#struct-value" },
         { "include": "#call" },
         { "include": "#group" },
         { "include": "#operator" }
@@ -325,7 +328,7 @@
       "patterns": [
         {
           "name": "keyword.control.sigil",
-          "match": "\\b(when|assert)\\b"
+          "match": "\\b(when|match|if|assert)\\b"
         },
         {
           "name": "keyword.other.sigil",
@@ -333,9 +336,19 @@
         }
       ]
     },
+    "collect-expression": {
+      "comment": "collect n in names: value builds a list, as filter does. collect one and collect all in a kind file are the collect rule's.",
+      "name": "keyword.operator.word.sigil",
+      "match": "\\bcollect\\b(?=\\s+[A-Za-z_][A-Za-z0-9_]*\\s+in\\b)"
+    },
     "word-operator": {
       "name": "keyword.operator.word.sigil",
       "match": "\\b(and|or|xor|not|in|all|any|filter|one|exclusive|has|like|matches|present)\\b"
+    },
+    "wildcard": {
+      "comment": "The _ of a match arm that fits every subject, before => or a guard.",
+      "name": "constant.language.wildcard.sigil",
+      "match": "(?<![A-Za-z0-9_.])_(?=\\s*(?:=>|if\\b))"
     },
     "constant": {
       "patterns": [
@@ -349,7 +362,7 @@
     },
     "call": {
       "comment": "A decision constructor, a policy invocation or a host function call. Inside, Name: starts a named argument.",
-      "begin": "\\b(?!(?:policy|module|use|as|param|let|pub|when|assert|kind|version|enum|type|input|fn|decision|precedence|collect|default|conflict|and|or|xor|not|in|all|any|filter|one|exclusive|has|like|matches|present|true|false|outcome)\\b)([A-Za-z_][A-Za-z0-9_]*)\\s*(\\()",
+      "begin": "\\b(?!(?:policy|module|use|as|param|let|pub|when|match|if|assert|kind|version|enum|type|input|fn|decision|precedence|collect|default|conflict|and|or|xor|not|in|all|any|filter|one|exclusive|has|like|matches|present|true|false|outcome)\\b)([A-Za-z_][A-Za-z0-9_]*)\\s*(\\()",
       "beginCaptures": {
         "1": { "name": "entity.name.function.sigil" },
         "2": { "name": "punctuation.section.parens.begin.sigil" }
@@ -367,6 +380,26 @@
         { "include": "#expression" }
       ]
     },
+    "struct-value": {
+      "comment": "Step(upstream: \"bedrock\", until: 80), a value of one of the kind's struct types. Nothing in the text tells a type from a function or a decision but the capital letter types are written with.",
+      "begin": "\\b([A-Z][A-Za-z0-9_]*)\\s*(\\()",
+      "beginCaptures": {
+        "1": { "name": "entity.name.type.sigil" },
+        "2": { "name": "punctuation.section.parens.begin.sigil" }
+      },
+      "end": "\\)",
+      "endCaptures": { "0": { "name": "punctuation.section.parens.end.sigil" } },
+      "patterns": [
+        {
+          "match": "(?:(?<=[(,])|^)\\s*([A-Za-z_][A-Za-z0-9_]*)\\s*(:)",
+          "captures": {
+            "1": { "name": "variable.other.property.sigil" },
+            "2": { "name": "punctuation.separator.colon.sigil" }
+          }
+        },
+        { "include": "#expression" }
+      ]
+    },
     "group": {
       "begin": "\\(",
       "beginCaptures": { "0": { "name": "punctuation.section.parens.begin.sigil" } },
@@ -376,6 +409,7 @@
     },
     "operator": {
       "patterns": [
+        { "name": "keyword.operator.arrow.sigil", "match": "=>" },
         { "name": "keyword.operator.sigil", "match": "\\?\\?|==|!=|<=|>=|->|[<>+\\-]" },
         { "name": "keyword.operator.optional.sigil", "match": "\\?" },
         { "name": "keyword.operator.assignment.sigil", "match": "=" },

@@ -107,11 +107,22 @@
 (call_expression
   function: (identifier) @function.call)
 
+; A struct value's fields are members of its type, not parameters.
+(struct_fields
+  (named_argument
+    name: (identifier) @variable.member))
+
 (quantifier_expression
   variable: (identifier) @variable.parameter)
 
 (filter_expression
   variable: (identifier) @variable.parameter)
+
+(collect_expression
+  variable: (identifier) @variable.parameter)
+
+; The pattern that fits every subject of a match.
+(wildcard) @character.special
 
 ; Literals
 
@@ -134,6 +145,21 @@
 (binary_expression
   operator: "like"
   right: [
+    (string)
+    (raw_string)
+  ] @string.special)
+
+; An arm's pattern after `matches` or `like` is one too.
+(match_arm
+  operator: "matches"
+  pattern: [
+    (string)
+    (raw_string)
+  ] @string.regexp)
+
+(match_arm
+  operator: "like"
+  pattern: [
     (string)
     (raw_string)
   ] @string.special)
@@ -195,7 +221,11 @@
 
 "fn" @keyword.function
 
-"when" @keyword.conditional
+[
+  "when"
+  "match"
+  "if"
+] @keyword.conditional
 
 [
   "and"
@@ -217,10 +247,21 @@
     "exclusive"
   ] @keyword.operator)
 
+(match_arm
+  operator: [
+    "all"
+    "any"
+    "one"
+    "exclusive"
+  ] @keyword.operator)
+
 (quantifier_expression
   quantifier: _ @keyword.repeat)
 
 "filter" @keyword.repeat
+
+(collect_expression
+  "collect" @keyword.repeat)
 
 ; Operators and punctuation
 
@@ -237,6 +278,7 @@
   "?."
   "?"
   "="
+  "=>"
   "->"
   "|"
   "@"
