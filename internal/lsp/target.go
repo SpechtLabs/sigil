@@ -388,6 +388,9 @@ func (r *resolver) expr(x ast.Expr) *target {
 	if len(path) == 0 {
 		return nil
 	}
+	if lit, ok := path[len(path)-1].(*ast.StructLit); ok {
+		return r.structLit(lit)
+	}
 	id, ok := path[len(path)-1].(*ast.Ident)
 	if !ok {
 		return nil
@@ -476,6 +479,41 @@ func (r *resolver) variable(t *target, decl *ast.Ident, typ types.Type) *target 
 	return t
 }
 
+// structLit finds the target among the names of a struct value, which
+// aren't expressions: its type, or the name of one of its fields.
+func (r *resolver) structLit(lit *ast.StructLit) *target {
+	s := r.kind.Type(lit.Type.Name)
+	if s == nil {
+		return nil
+	}
+	if r.at(lit.Type) {
+		find := func(d ast.Decl) *ast.Ident { return typeDecl(d, s.Name) }
+		t := r.on(lit.Type)
+		t.hover = joinLines(code(structSource(s)), r.comment(find))
+		t.defs = r.inKind(find)
+		return t
+	}
+	for _, f := range lit.Fields {
+		if r.at(f.Name) {
+			return r.field(r.on(f.Name), s, f.Name.Name)
+		}
+	}
+	return nil
+}
+
+// field is a field of the struct type s, or nil when s has none called
+// name.
+func (r *resolver) field(t *target, s *types.Struct, name string) *target {
+	f := s.Field(name)
+	if f == nil {
+		return nil
+	}
+	find := func(d ast.Decl) *ast.Ident { return typeField(d, s.Name, name) }
+	t.hover = joinLines(code(name+": "+f.Type.String()), fmt.Sprintf("A field of `%s`.", s.Name), r.comment(find), code(declsOf(f.Type, r.kind)))
+	t.defs = r.inKind(find)
+	return t
+}
+
 // selector is the name after `.` or `?.`: a field, a module's pub let, an
 // enum's value, a decision's reason, or the decision after `outcome`.
 func (r *resolver) selector(sel *ast.SelectorExpr) *target {
@@ -505,14 +543,10 @@ func (r *resolver) selector(sel *ast.SelectorExpr) *target {
 	switch b := base.(type) {
 	case *types.Struct:
 		s := r.kind.Type(b.Name)
-		if s == nil || s.Field(name) == nil {
+		if s == nil {
 			return nil
 		}
-		f := s.Field(name)
-		find := func(d ast.Decl) *ast.Ident { return typeField(d, s.Name, name) }
-		t.hover = joinLines(code(name+": "+f.Type.String()), fmt.Sprintf("A field of `%s`.", s.Name), r.comment(find), code(declsOf(f.Type, r.kind)))
-		t.defs = r.inKind(find)
-		return t
+		return r.field(t, s, name)
 	case *types.Candidate:
 		return r.payload(t, r.kind.Decision(b.Decision), name)
 	case *types.List:

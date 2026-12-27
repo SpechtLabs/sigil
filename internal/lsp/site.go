@@ -25,6 +25,7 @@ const (
 	opNot     = "not"     // the prefix `not`
 	opPresent = "present" // the prefix `present`
 	opNeg     = "neg"     // the prefix `-`
+	opValue   = "value"   // the start of a collect's body, which may be of any type
 )
 
 // The infix operators spelled as words, as cursor.op holds them and
@@ -77,8 +78,28 @@ func (c *cursor) siteOf(frames []frame) *site {
 	return nil
 }
 
+// siteOpen returns the index of the `(` of the call siteOf returns, or
+// -1 outside every call.
+func (c *cursor) siteOpen(frames []frame) int {
+	for _, f := range slices.Backward(frames) {
+		switch {
+		case level(f.kind):
+			return -1
+		case f.kind == frameCall:
+			return f.open
+		case f.kind == frameGroup && c.toks[f.open].Kind == token.LParen && f.open > 0 && c.toks[f.open-1].Kind == token.Ident:
+			if f.open < 2 || c.toks[f.open-2].Kind != token.Dot && c.toks[f.open-2].Kind != token.OptDot {
+				return f.open
+			}
+		}
+	}
+	return -1
+}
+
 // arguments reads the arguments of the call whose `(` is at index open,
-// up to the cursor.
+// up to the cursor. An argument is named when `name:` starts it, which a
+// constructor's and an invocation's arguments are, and the fields of a
+// struct value, which is written like a host function's call.
 func (c *cursor) arguments(open int, name string, fn bool) *site {
 	s := &site{name: name, fn: fn}
 	depth := 0
@@ -89,7 +110,7 @@ func (c *cursor) arguments(open int, name string, fn bool) *site {
 		case token.RParen, token.RBracket, token.RBrace:
 			depth--
 		case token.Colon:
-			if depth == 0 && !fn && i > open+1 {
+			if depth == 0 && i > open+1 && (i-2 == open || c.toks[i-2].Kind == token.Comma) {
 				s.arg = c.toks[i-1].Text
 				s.given = append(s.given, s.arg)
 			}
@@ -127,11 +148,13 @@ func (c *cursor) operator(from int) {
 		op = opPresent
 	case t.Kind == token.KwWhen:
 		op = opCond
+	case t.Kind == token.Colon && slices.ContainsFunc(c.binders, func(b binder) bool { return b.colon == i && b.collect }):
+		op = opValue
 	case t.Kind == token.Colon && slices.ContainsFunc(c.binders, func(b binder) bool { return b.colon == i }):
 		op = opCond
 	}
 	c.op = op
-	if op == "" || op == opCond || op == opNot || op == opPresent || op == opNeg || start <= from {
+	if op == "" || op == opCond || op == opValue || op == opNot || op == opPresent || op == opNeg || start <= from {
 		return
 	}
 	if first := c.operandStart(start - 1); first >= from {

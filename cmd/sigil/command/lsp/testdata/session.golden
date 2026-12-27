@@ -59,7 +59,7 @@
     owners (field) list<string> -> "owners" at 13:13-13:13
     tier (field) Tier -> "tier" at 13:13-13:13
 --> complete the inputs after `when `
-<-- 23 completions
+<-- 27 completions
     cleared (variable) bool -> "cleared" at 13:5-13:12 (preselected)
     owns_service (variable) bool -> "owns_service" at 13:5-13:12
     freeze.unknown (field) bool -> "freeze.unknown" at 13:5-13:12
@@ -77,8 +77,12 @@
     release (variable) Release -> "release" at 13:5-13:12
     service (variable) Service -> "service" at 13:5-13:12
     split (function) fn split(string, string) -> list<string> -> "split(${1:\"\"}, ${2:\"\"})" at 13:5-13:12 (snippet)
+    Actor (type) type Actor -> "Actor(name: ${1:\"\"}, teams: ${2:[]}, roles: ${3:[]}, regions: ${4:[]})" at 13:5-13:12 (snippet)
     critical (enum value) Tier -> "critical" at 13:5-13:12
+    Freeze (type) type Freeze -> "Freeze(environments: ${1:[]}, unknown: ${2:false})" at 13:5-13:12 (snippet)
     internal (enum value) Tier -> "internal" at 13:5-13:12
+    Release (type) type Release -> "Release(soak: ${1:0s}, hotfix: ${2:false})" at 13:5-13:12 (snippet)
+    Service (type) type Service -> "Service(name: ${1:\"\"}, tier: ${2:Tier.critical}, owners: ${3:[]}, labels: ${4:{\\}})" at 13:5-13:12 (snippet)
     standard (enum value) Tier -> "standard" at 13:5-13:12
     Tier (enum) enum Tier: critical | standard | internal -> "Tier" at 13:5-13:12
     collect (keyword) -> "collect ${1:x} in ${2:actor.teams}: ${3:x}" at 13:5-13:12 (snippet)
@@ -98,7 +102,7 @@
 <-- 1 completions
     approvers (field) approvers: list<string> -> "approvers: " at 13:32-13:32
 --> complete the tier's values
-<-- 20 completions
+<-- 24 completions
     critical (enum value) Tier -> "critical" at 11:21-11:29 (preselected)
     internal (enum value) Tier -> "internal" at 11:21-11:29
     standard (enum value) Tier -> "standard" at 11:21-11:29
@@ -110,6 +114,10 @@
     release (variable) Release -> "release" at 11:21-11:29
     service (variable) Service -> "service" at 11:21-11:29
     split (function) fn split(string, string) -> list<string> -> "split(${1:\"\"}, ${2:\"\"})" at 11:21-11:29 (snippet)
+    Actor (type) type Actor -> "Actor(name: ${1:\"\"}, teams: ${2:[]}, roles: ${3:[]}, regions: ${4:[]})" at 11:21-11:29 (snippet)
+    Freeze (type) type Freeze -> "Freeze(environments: ${1:[]}, unknown: ${2:false})" at 11:21-11:29 (snippet)
+    Release (type) type Release -> "Release(soak: ${1:0s}, hotfix: ${2:false})" at 11:21-11:29 (snippet)
+    Service (type) type Service -> "Service(name: ${1:\"\"}, tier: ${2:Tier.critical}, owners: ${3:[]}, labels: ${4:{\\}})" at 11:21-11:29 (snippet)
     Tier (enum) enum Tier: critical | standard | internal -> "Tier" at 11:21-11:29
     all (keyword) -> "all ${1:x} in ${2:actor.teams}: ${3:true}" at 11:21-11:29 (snippet)
     any (keyword) -> "any ${1:x} in ${2:actor.teams}: ${3:true}" at 11:21-11:29 (snippet)
@@ -124,13 +132,14 @@
      reason: service_owner: The reason, one of the decision's: service_owner.
    * approvers: list<string>: Required.
 --> complete the decisions to construct
-<-- 7 completions
+<-- 8 completions
     approve (constructor) approve takes reason: release_manager | payments_sre, and bake: duration = 1h -> "approve(reason: ${1:release_manager})" at 14:0-14:0 (snippet)
     deny (constructor) deny takes reason: not_eligible | change_freeze | soak_too_short | no_rule_matched -> "deny(reason: ${1:not_eligible})" at 14:0-14:0 (snippet)
     guardrails (module) policy deploy.guardrails -> "guardrails($0)" at 14:0-14:0 (snippet)
     review (constructor) review takes reason: service_owner, and approvers: list<string> -> "review(reason: service_owner, approvers: ${1:[]})" at 14:0-14:0 (snippet)
     assert (keyword) -> "assert(\"${1:reason}\", ${2:true})" at 14:0-14:0 (snippet)
     let (keyword) -> "let ${1:name} = ${2:true}" at 14:0-14:0 (snippet)
+    match (keyword) -> "match ${1:environment} {\n\t${2:_} => {\n\t\t$0\n\t}\n}" at 14:0-14:0 (snippet)
     when (keyword) -> "when ${1:true} {\n\t$0\n}" at 14:0-14:0 (snippet)
 --> hover over the review constructor
 <-- hover at 13:2-13:8

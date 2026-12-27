@@ -34,6 +34,12 @@ func TestSnippetsCheck(t *testing.T) {
 		{name: "a list", src: head + "when environment in <|> {\n  deny(reason: not_eligible)\n}\n"},
 		{name: "a payload field", src: head + "when cleared {\n  review(reason: service_owner, approvers: <|>)\n}\n"},
 		{name: "a host function's argument", src: head + "let v = split(<|>, \",\")\n"},
+		{name: "an arm's body", src: head + "match environment {\n  \"a\" => <|>\n}\n", all: true},
+		{name: "a statement in an arm", src: head + "match environment {\n  \"a\" => {\n    <|>\n  }\n}\n", all: true},
+		{name: "a pattern", src: head + "match environment {\n  <|> => deny(reason: not_eligible)\n}\n"},
+		{name: "a guard", src: head + "match environment {\n  \"a\" if <|> => deny(reason: not_eligible)\n}\n"},
+		{name: "a struct value's field", src: head + "let v = Actor(name: <|>, roles: [], teams: [])\n"},
+		{name: "a collect's body", src: head + "let v = collect c in changes: <|>\n", all: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

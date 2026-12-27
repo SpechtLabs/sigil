@@ -134,6 +134,119 @@ func TestTarget(t *testing.T) {
 	}
 }
 
+// matchPolicy reads names from every part of a match, from a struct
+// value and from a collect.
+const matchPolicy = `policy payments.production: DeployApproval@2
+
+param limit: int = 3, min: 1
+
+let prod = "production"
+let hot = release.hotfix
+let fallback = [actor.name]
+let who = Actor(name: prod, teams: [], roles: collect t in actor.teams: split(t, "-")[0])
+
+match environment {
+  prod if hot and limit > 0 => {
+    let reviewers = filter o in service.owners: o != who.name
+    review(reason: service_owner, approvers: reviewers, tier: critical)
+  }
+  like "stag*" => review(reason: service_owner, approvers: fallback)
+  in [prod, "dev"] => assert("named", actor.name != "")
+  _ if not hot => deny(reason: not_eligible)
+  _ => approve(reason: release_manager, bake: 2h)
+}
+
+when hot {
+  match service.tier {
+    critical => deny(reason: soak_too_short)
+    != Tier.internal => approve(reason: payments_sre)
+  }
+}
+`
+
+// TestTargetMatch hovers over and goes to the definition of the names in
+// a match, its subject, patterns, guards and arm bodies, in a struct
+// value and in a collect, as [TestTarget] does.
+func TestTargetMatch(t *testing.T) {
+	tests := []struct {
+		at    string // the text before the marker, at its first place in matchPolicy
+		hover []string
+		def   string
+	}{
+		// The subject.
+		{at: "match environment", hover: []string{"input environment: string"}, def: "deploy_approval.sigil:34:7"},
+		{at: "match service", hover: []string{"input service: Service"}, def: "deploy_approval.sigil:32:7"},
+		{at: "match service.tier", hover: []string{"tier: Tier", "A field of `Service`."}, def: "deploy_approval.sigil:20:3"},
+		// Patterns: a let, a let inside a list, an enum value, bare and
+		// after an operator.
+		{at: "\n  prod", hover: []string{"let prod: string"}, def: "production.sigil:5:5"},
+		{at: "in [prod", hover: []string{"let prod: string"}, def: "production.sigil:5:5"},
+		{at: "\n    critical", hover: []string{"`critical`, a value of `Tier`."}, def: "deploy_approval.sigil:3:12"},
+		{at: "!= Tier", hover: []string{"enum Tier: critical | standard | internal"}, def: "deploy_approval.sigil:3:6"},
+		{at: "!= Tier.internal", hover: []string{"`internal`, a value of `Tier`."}, def: "deploy_approval.sigil:3:34"},
+		// Guards.
+		{at: "prod if hot", hover: []string{"let hot: bool"}, def: "production.sigil:6:5"},
+		{at: "and limit", hover: []string{"param limit: int = 3, min: 1"}, def: "production.sigil:3:7"},
+		{at: "_ if not hot", hover: []string{"let hot: bool"}, def: "production.sigil:6:5"},
+		// Arm bodies: a let of the arm, a top-level let, a constructor
+		// in braces and without, an assert.
+		{at: "let reviewers", hover: []string{"let reviewers: list<string>"}, def: "production.sigil:12:9"},
+		{at: "approvers: reviewers", hover: []string{"let reviewers: list<string>"}, def: "production.sigil:12:9"},
+		{at: "o != who", hover: []string{"let who: Actor", "type Actor {"}, def: "production.sigil:8:5"},
+		{at: "who.name", hover: []string{"name: string", "A field of `Actor`."}, def: "deploy_approval.sigil:26:3"},
+		{at: "    review", hover: []string{"decision review {"}, def: "deploy_approval.sigil:44:10"},
+		{at: "tier: critical", hover: []string{"`critical`, a value of `Tier`."}, def: "deploy_approval.sigil:3:12"},
+		{at: "=> review", hover: []string{"decision review {"}, def: "deploy_approval.sigil:44:10"},
+		{at: "approvers: fallback", hover: []string{"let fallback: list<string>"}, def: "production.sigil:7:5"},
+		{at: "assert(\"named\", actor", hover: []string{"input actor: Actor"}, def: "deploy_approval.sigil:33:7"},
+		{at: "=> deny(reason: not_eligible", hover: []string{"`not_eligible`, a reason of `deny`."}, def: "deploy_approval.sigil:41:11"},
+		{at: "=> approve(reason: release_manager, bake", hover: []string{"bake: duration = 1h"}, def: "deploy_approval.sigil:52:3"},
+		// A struct value: its type, a field's name and a field's value.
+		{at: "= Actor", hover: []string{"type Actor {\n  name: string"}, def: "deploy_approval.sigil:25:6"},
+		{at: "Actor(name", hover: []string{"name: string", "A field of `Actor`."}, def: "deploy_approval.sigil:26:3"},
+		{at: "name: prod", hover: []string{"let prod: string"}, def: "production.sigil:5:5"},
+		{at: "teams: [], roles", hover: []string{"roles: list<string>", "A field of `Actor`."}, def: "deploy_approval.sigil:28:3"},
+		// A collect: its variable where it's bound and where it's read.
+		{at: "collect t", hover: []string{"t: string"}, def: "production.sigil:8:55"},
+		{at: "split(t", hover: []string{"t: string"}, def: "production.sigil:8:55"},
+		// Nothing to show: the wildcard, the keywords and `=>`.
+		{at: "\n  _"},
+		{at: "match"},
+		{at: "prod if"},
+		{at: "like"},
+		{at: "hot and limit > 0 =>"},
+		{at: "roles: collect"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.at, func(t *testing.T) {
+			at := strings.Index(matchPolicy, tt.at)
+			if at < 0 {
+				t.Fatalf("the policy doesn't hold %q", tt.at)
+			}
+			at += len(tt.at)
+			v, offset := viewOf(t, "production.sigil", matchPolicy[:at]+marker+matchPolicy[at:])
+			got := v.targetAt(offset)
+			if tt.hover == nil {
+				if got != nil && got.hover != "" {
+					t.Errorf("hover = %q, want none", got.hover)
+				}
+				return
+			}
+			if got == nil {
+				t.Fatal("no target")
+			}
+			for _, want := range tt.hover {
+				if !strings.Contains(got.hover, want) {
+					t.Errorf("hover = %q, want it to hold %q", got.hover, want)
+				}
+			}
+			if def := where(v, got.defs); def != tt.def {
+				t.Errorf("definition = %q, want %q", def, tt.def)
+			}
+		})
+	}
+}
+
 // TestTargetOutsideDocuments checks the positions with nothing to show:
 // a kind document, and a document whose kind isn't known.
 func TestTargetOutsideDocuments(t *testing.T) {
