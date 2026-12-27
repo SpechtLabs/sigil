@@ -59,6 +59,8 @@ func TestTest(t *testing.T) {
 		{name: "stubs_invalid", paths: []string{policies, "testdata/badstubs"}},
 		{name: "stubs_failing", paths: []string{policies, "testdata/stubfail"}},
 		{name: "stubs_failing_json", paths: []string{policies, "testdata/stubfail"}, format: output.JSON},
+		{name: "ordered", paths: []string{"testdata/ordered"}, verbose: true, noKind: true},
+		{name: "ordered_json", paths: []string{"testdata/ordered"}, format: output.JSON, noKind: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

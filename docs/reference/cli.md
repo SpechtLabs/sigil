@@ -15,7 +15,7 @@ The tools read the exported kind file (`deploy_approval.sigil` in the running ex
 | [`sigil check`](#sigil-check) | Parses, type-checks and compiles policies against their kinds, and lints them | Kind file |
 | [`sigil eval`](#sigil-eval) | Evaluates a policy against a JSON or YAML input and prints the result and trace | Kind file; a host binary or stubs for functions |
 | [`sigil explain`](#sigil-explain) | Flattens a policy into its guarded decisions, with every invocation inlined | Kind file |
-| [`sigil test`](#sigil-test) | Runs test cases: an input plus the expected decision and reason, the asserts that fail, or a runtime error | Kind file; a host binary or stubs for functions |
+| [`sigil test`](#sigil-test) | Runs test cases: an input plus the expected decision and reason, a whole outcome, the asserts that fail, or a runtime error | Kind file; a host binary or stubs for functions |
 | [`sigil compile`](#sigil-compile) | Checks policies, then writes a copy of the binary with them compiled in, which evaluates them without any file | Kind file; a host binary for kinds with functions |
 | [`sigil export`](#sigil-export) | Writes the kind file of a kind linked into a host binary | A host binary; `sigil --help` lists it only there |
 | [`sigil gen go`](#sigil-gen-go) | Generates typed Go code from a kind file, for a Go service that doesn't import the host | Kind file |
@@ -694,6 +694,7 @@ sigil test [PATH...] [flags]
 - A test file couldn't run when its policy, a document the policy uses, or a kind document doesn't check; the diagnostics show under the file. An error in another document doesn't stop it.
 - A case that reaches a host function needs a [host binary](#host-functions-and-host-binaries) or a [stub](/reference/test-files/#stubs) of the function in its test file; the stock binary fails it with the runtime error.
 - A case whose evaluation fails with a runtime error prints `got  a runtime error`, with the error and its help on the lines below.
+- A case that expects an [outcome in order](/reference/test-files/#outcomes-in-order) prints the first position that differs, as `want position 2: ...` and `got  position 2: ...`.
 
 The output follows `go test`. Here the second case expects the wrong reason:
 

@@ -32,10 +32,10 @@ named *_test.yaml, one file per policy:
         reason: service_owner
 
 A case expects a decision and reason, with the payload fields it lists; the
-whole outcome of a collect all kind under outcome:, in any order; the reasons
-of the asserts that fail; or, under error:, text the message of the runtime
-error it fails with contains. Inputs follow the rules of eval, and an
-input_file is relative to the test file.
+whole outcome of a collect all kind, in any order under outcome: or entry by
+entry under outcome_in_order:; the reasons of the asserts that fail; or, under
+error:, text the message of the runtime error it fails with contains. Inputs
+follow the rules of eval, and an input_file is relative to the test file.
 
 Every PATH is a test file or a directory; with no PATH, test searches the
 current directory. A directory contributes every test file below it. The

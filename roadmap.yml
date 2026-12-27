@@ -593,8 +593,8 @@ milestones:
         description: |
           Inputs decode strictly: an unknown key is an error, a missing one is the zero value,
           durations are Sigil literals in strings. Test cases live in `*_test.yaml` files and
-          expect a decision and reason with payload fields, a whole `collect all` outcome, or the
-          asserts that fail. The stock binary binds every host function to one that fails when
+          expect a decision and reason with payload fields, a whole `collect all` outcome in any
+          order or entry by entry, or the asserts that fail. The stock binary binds every host function to one that fails when
           called; package `cli` builds a host binary with the real ones.
         reference: https://github.com/SpechtLabs/sigil/blob/main/docs/reference/cli.md
       - title: Lints

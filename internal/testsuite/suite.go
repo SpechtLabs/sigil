@@ -43,10 +43,14 @@ type Case struct {
 	Line      int      `yaml:"-"` // the case's line in the test file, 0 when unknown
 }
 
-// Expect is what a case expects. Exactly one of the four forms is set:
-// Decision and Reason, with an optional Payload; Outcome; Asserts; or
-// Error.
+// Expect is what a case expects. Exactly one of the five forms is set:
+// Decision and Reason, with an optional Payload; Outcome; OutcomeInOrder;
+// Asserts; or Error.
 type Expect struct {
+	// OutcomeInOrder is the outcome entry by entry, in the order the
+	// host reads it; a pointer, like Outcome.
+	OutcomeInOrder *[]Entry `yaml:"outcome_in_order"`
+
 	Error    *string        `yaml:"error"`   // text the runtime error's message contains; a pointer, so `error: ""` is caught
 	Payload  map[string]any `yaml:"payload"` //nolint:emptyinterface // payload values, as YAML decoded them
 	Outcome  *[]Entry       `yaml:"outcome"` // a pointer, so `outcome: []` expects an empty outcome
@@ -209,6 +213,9 @@ func (e *Expect) check(k *kind.Kind) []*Error {
 	if e.Outcome != nil {
 		forms++
 	}
+	if e.OutcomeInOrder != nil {
+		forms++
+	}
 	if e.Asserts != nil {
 		forms++
 	}
@@ -218,10 +225,12 @@ func (e *Expect) check(k *kind.Kind) []*Error {
 	collect := k.Collect == kind.CollectAll
 	switch {
 	case forms != 1:
-		errorf("expect a decision with its reason, an outcome for a collect all kind, the asserts that fail, or the runtime error the evaluation fails with", "case must expect exactly one of decision, outcome, asserts and error")
+		errorf("expect a decision with its reason, an outcome for a collect all kind, in any order or in order, the asserts that fail, or the runtime error the evaluation fails with", "case must expect exactly one of decision, outcome, outcome_in_order, asserts and error")
 		return errs
 	case e.Outcome != nil && !collect:
 		errorf("a collect one kind decides once; expect `decision:` and `reason:`", "outcome is for collect all kinds, and %s collects one", k.Name)
+	case e.OutcomeInOrder != nil && !collect:
+		errorf("a collect one kind decides once, so there's no order to check; expect `decision:` and `reason:`", "outcome_in_order is for collect all kinds, and %s collects one", k.Name)
 	case e.Decision != "" && collect:
 		errorf("a collect all kind returns every decision that fired; list them under `outcome:`", "%s collects all, so expect an outcome", k.Name)
 	case e.Asserts != nil && len(e.Asserts) == 0:
@@ -232,13 +241,11 @@ func (e *Expect) check(k *kind.Kind) []*Error {
 	if e.Error != nil {
 		return errs
 	}
-	if e.Outcome == nil && e.Asserts == nil {
+	if e.Outcome == nil && e.OutcomeInOrder == nil && e.Asserts == nil {
 		errs = append(errs, entryErrors(k, Entry{Decision: e.Decision, Reason: e.Reason, Payload: e.Payload})...)
 	}
-	if e.Outcome != nil {
-		for _, en := range *e.Outcome {
-			errs = append(errs, entryErrors(k, en)...)
-		}
+	for _, en := range slices.Concat(derefEntries(e.Outcome), derefEntries(e.OutcomeInOrder)) {
+		errs = append(errs, entryErrors(k, en)...)
 	}
 	return errs
 }

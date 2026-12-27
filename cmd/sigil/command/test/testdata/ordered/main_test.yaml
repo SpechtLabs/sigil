@@ -1,0 +1,38 @@
+policy: main
+cases:
+  - name: the outcome in the order the host reads it
+    input: {teams: [platform, engineering, on-call]}
+    expect:
+      outcome_in_order:
+        - {decision: reader, reason: engineer}
+        - {decision: reader, reason: on_call}
+        - {decision: deployer, reason: on_call}
+        - {decision: deployer, reason: platform_member, payload: {ttl: 8h}}
+  - name: nothing fires
+    input: {teams: []}
+    expect:
+      outcome_in_order: []
+  - name: the order of the rules instead of the order of the outcome
+    input: {teams: [platform, engineering, on-call]}
+    expect:
+      outcome_in_order:
+        - {decision: reader, reason: engineer}
+        - {decision: reader, reason: on_call}
+        - {decision: deployer, reason: platform_member}
+        - {decision: deployer, reason: on_call}
+  - name: an entry too few
+    input: {teams: [platform, engineering]}
+    expect:
+      outcome_in_order:
+        - {decision: reader, reason: engineer}
+  - name: an entry too many
+    input: {teams: [engineering]}
+    expect:
+      outcome_in_order:
+        - {decision: reader, reason: engineer}
+        - {decision: deployer, reason: platform_member}
+  - name: the right entry with another payload
+    input: {teams: [platform]}
+    expect:
+      outcome_in_order:
+        - {decision: deployer, reason: platform_member, payload: {ttl: 1h}}

@@ -204,11 +204,32 @@ func TestValidate(t *testing.T) {
 		{name: "no expectation", kind: accessKind, cases: `
   - name: a
     input: {}
-    expect: {}`, errs: []string{"exactly one of decision, outcome, asserts and error"}},
+    expect: {}`, errs: []string{"exactly one of decision, outcome, outcome_in_order, asserts and error"}},
 		{name: "several forms", kind: accessKind, cases: `
   - name: a
     input: {}
-    expect: {decision: deny, reason: too_old, asserts: [x]}`, errs: []string{"exactly one of decision, outcome, asserts and error"}},
+    expect: {decision: deny, reason: too_old, asserts: [x]}`, errs: []string{"exactly one of decision, outcome, outcome_in_order, asserts and error"}},
+		{name: "valid outcome in order", kind: rolesKind, cases: `
+  - name: c
+    input: {}
+    expect:
+      outcome_in_order: [{decision: read, reason: member}, {decision: write, reason: owner}]`},
+		{name: "valid empty outcome in order", kind: rolesKind, cases: `
+  - name: c
+    input: {}
+    expect: {outcome_in_order: []}`},
+		{name: "outcome in order on collect one", kind: accessKind, cases: `
+  - name: c
+    input: {}
+    expect: {outcome_in_order: [{decision: deny, reason: too_old}]}`, errs: []string{"outcome_in_order is for collect all kinds, and Access collects one"}},
+		{name: "outcome both ways", kind: rolesKind, cases: `
+  - name: c
+    input: {}
+    expect: {outcome: [], outcome_in_order: []}`, errs: []string{"exactly one of decision, outcome, outcome_in_order, asserts and error"}},
+		{name: "unknown entry of an outcome in order", kind: rolesKind, cases: `
+  - name: c
+    input: {}
+    expect: {outcome_in_order: [{decision: raed, reason: member}, {decision: read, reason: membr}]}`, errs: []string{`the kind has no decision "raed"`, `decision read has no reason "membr"`}},
 		{name: "outcome on collect one", kind: accessKind, cases: `
   - name: a
     input: {}
@@ -271,11 +292,11 @@ func TestValidate(t *testing.T) {
 		{name: "error and a decision", kind: accessKind, cases: `
   - name: a
     input: {}
-    expect: {error: failed, decision: deny, reason: too_old}`, errs: []string{"exactly one of decision, outcome, asserts and error"}},
+    expect: {error: failed, decision: deny, reason: too_old}`, errs: []string{"exactly one of decision, outcome, outcome_in_order, asserts and error"}},
 		{name: "error and a payload", kind: accessKind, cases: `
   - name: a
     input: {}
-    expect: {error: failed, payload: {ttl: 1h}}`, errs: []string{"exactly one of decision, outcome, asserts and error"}},
+    expect: {error: failed, payload: {ttl: 1h}}`, errs: []string{"exactly one of decision, outcome, outcome_in_order, asserts and error"}},
 		{name: "empty error", kind: accessKind, cases: `
   - name: a
     input: {}

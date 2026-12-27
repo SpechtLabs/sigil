@@ -920,6 +920,7 @@ func Schema[In any](t testing.TB, k *policy.Kind[In], file string)
 - Each test file becomes a subtest named after its path, and each case a subtest of it, so `go test -run 'TestPolicies/access/main_test.yaml/admins'` selects them.
 - A test file that can't be read, doesn't parse, or whose policy doesn't compile fails its subtest. A case that doesn't get what it expects fails its own.
 - `Run` fails `t` at once when `k` is nil or `fsys` holds no test files.
+- A failure reads as `sigil test` reports it in JSON: `got allow(reason: admin), want allow(reason: team_member)`, or for an [outcome in order](/reference/test-files/#outcomes-in-order) the first position that differs.
 - A test file's [stubs](/reference/test-files/#stubs) replace the kind's host functions for its cases. The file's policy loads once with the file's stubs, and again for each case with stubs of its own, with the same `opts`.
 - A test file can't expect a conflict; see [Test a conflict](/guides/test-policies/#test-a-conflict).
 

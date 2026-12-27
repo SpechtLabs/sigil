@@ -79,22 +79,24 @@ FAIL  access/main_test.yaml
 
 ## Expectations
 
-A case's `expect` holds exactly one of four forms.
+A case's `expect` holds exactly one of five forms.
 
 | Form | Keys | For | Passes when |
 | --- | --- | --- | --- |
 | One outcome | `decision`, `reason`, optional `payload` | A `collect one` kind | The outcome is that decision with that reason, and every payload field listed has that value |
 | Whole outcome | `outcome`: a list of `decision`, `reason` and optional `payload` entries | A `collect all` kind | The outcome holds exactly those entries, in any order |
+| Whole outcome in order | `outcome_in_order`: a list of the same entries | A `collect all` kind | The outcome holds exactly those entries, in that order |
 | Failing asserts | `asserts`: a list of assert reasons | Either | The evaluation fails exactly those asserts |
 | Runtime error | `error`: text | Either | The evaluation fails with a runtime error whose message contains the text |
 
 - `decision` and `reason` are both required.
 - The `reason` of a decision with an [open reason list](/reference/kind-files/#open-reason-lists) is any reason a policy can write, declared by the kind or not. A reason no policy can write, such as a keyword or text with spaces, is an error.
 - `payload` lists the fields to compare, in the same encoding as the input, so an enum value is its name: `tier: critical`. Fields it leaves out aren't checked.
-- `outcome: []` expects nothing to fire.
+- `outcome: []` expects nothing to fire, and so does `outcome_in_order: []`.
+- `outcome_in_order` is for a host that acts on the order, such as one that tries the entries one after the other. The order is the one [the evaluation returns](/reference/evaluation/#collecting-kinds): by the kind's declaration order of decisions, then by reason rank, then by source position. It isn't the order of the rules in the file. See [Outcomes in order](#outcomes-in-order).
 - Under `asserts`, any other failing assert, or none, fails the case.
 - `error` matches the runtime error's message without its position, case-sensitively: `error: region directory unavailable` matches `host function split failed: region directory unavailable`. It's how a case tests a [stub](#stubs) that fails.
-- A case can't expect a [conflict](/reference/evaluation/#resolution): a conflict fails every one of the four forms, and a test file has no key that names the conflicting candidates. To test one, see [Test a conflict](/guides/test-policies/#test-a-conflict).
+- A case can't expect a [conflict](/reference/evaluation/#resolution): a conflict fails every one of the five forms, and a test file has no key that names the conflicting candidates. To test one, see [Test a conflict](/guides/test-policies/#test-a-conflict).
 
 ```yaml
 expect:
@@ -106,6 +108,42 @@ expect:
       payload:
         ttl: 8h
 ```
+
+### Outcomes in order
+
+`outcome_in_order` compares the outcome with the list entry by entry. Position 1 is the first entry.
+
+- An entry matches when the decision and the reason are the same and every payload field it lists has that value.
+- A failing case reports the first position that differs, with what the evaluation returned there and what the case expects. Later positions aren't reported, since one entry too many or too few shifts every one after it.
+- When the outcome or the list ends first, the other side's entry at that position is reported against `nothing`, with the number of entries on the shorter side.
+- Entries of the same decision and reason rank, such as two reasons that policies declare on an [open reason list](/reference/kind-files/#open-reason-lists), come in source order: by file, then by line. Reordering the rules reorders them, and a case that expects them in order then fails.
+- `outcome` and `outcome_in_order` can't both be set. A `collect one` kind has one decision and takes neither.
+
+```yaml
+expect:
+  outcome_in_order:
+    - decision: route
+      reason: fill_bedrock_quota
+      payload:
+        target: bedrock
+    - decision: route
+      reason: overflow_to_azure
+```
+
+```text
+--- FAIL: gateway/routes_test.yaml:12: sol fills bedrock before azure
+      want position 1: route(reason: fill_bedrock_quota) {target: bedrock}
+      got  position 1: route(reason: overflow_to_azure) at gateway/routes.sigil:9:3
+```
+
+| Difference at the first position | Failure |
+| --- | --- |
+| Another decision or reason | ``position 2 of the outcome: got reader(reason: on_call) at access/main.sigil:14:3, want deployer(reason: on_call)`` |
+| The same decision and reason, another payload value | ``position 1, deployer(reason: platform_member) at access/main.sigil:4:3: payload ttl = 8h, want 1h`` |
+| The outcome ends first | ``position 2 of the outcome: got nothing, want deployer(reason: on_call); the outcome has 1 entry`` |
+| The list ends first | ``position 2 of the outcome: got deployer(reason: on_call) at access/main.sigil:13:3, want nothing; the case expects 1 entry`` |
+
+The table shows the sentence that `-o json`, `-o yaml` and [`policytest.Run`](/reference/go-api/#package-policytest) report. The text output of `sigil test` splits it into a `want` and a `got` line, as above.
 
 ## Inputs
 

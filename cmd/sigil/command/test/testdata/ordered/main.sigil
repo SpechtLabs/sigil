@@ -1,0 +1,14 @@
+policy main: Roles@1
+
+when "platform" in teams {
+  deployer(reason: platform_member, ttl: 8h)
+}
+
+when "engineering" in teams {
+  reader(reason: engineer)
+}
+
+when "on-call" in teams {
+  deployer(reason: on_call)
+  reader(reason: on_call)
+}

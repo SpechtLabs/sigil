@@ -24,10 +24,11 @@
 // LoadRoots does.
 //
 // A case expects one decision and reason, with any payload fields it
-// lists; or, for a `collect all` kind, the whole outcome; or the reasons
-// of the asserts that fail; or, with `error:`, text the message of the
-// runtime error it fails with contains, such as a stub's error. It can't
-// expect a conflict.
+// lists; or, for a `collect all` kind, the whole outcome, in any order
+// under `outcome:` or entry by entry under `outcome_in_order:`; or the
+// reasons of the asserts that fail; or, with `error:`, text the message
+// of the runtime error it fails with contains, such as a stub's error.
+// It can't expect a conflict.
 //
 // A file's `stubs:` replace host functions for every case, and a case's
 // own `stubs:` replace those, per function, in the format package stub
