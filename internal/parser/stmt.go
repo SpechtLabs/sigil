@@ -281,7 +281,7 @@ func (p *parser) parseBodyStmt() ast.Stmt {
 	case token.KwPub:
 		// A scoped let is kept, so its uses in the body still resolve.
 		kw := p.tok
-		p.report(kw.Pos, kw.End, "a let inside a `when` body can't be `pub`",
+		p.report(kw.Pos, kw.End, "a let inside a `when` body or a match arm can't be `pub`",
 			"only top-level lets can be exported; remove `pub`")
 		return p.parseLet()
 	case token.KwAssert:
@@ -321,10 +321,11 @@ func (p *parser) parseMatch() *ast.MatchStmt {
 	s.Subject = p.parseExpr(lowest)
 	open := p.expect(token.LBrace, shape)
 	depth := p.brackets
+	tried := false // an arm that failed to parse has its own error
 	for {
 		switch p.tok.Kind {
 		case token.RBrace:
-			if len(s.Arms) == 0 {
+			if !tried {
 				p.report(kw.Pos, p.tok.End, "a match needs at least one arm", shape)
 			}
 			s.Span = ast.Span{From: kw.Pos, To: p.tok.End}
@@ -333,6 +334,7 @@ func (p *parser) parseMatch() *ast.MatchStmt {
 		case token.EOF, token.Separator, token.KwPolicy, token.KwModule, token.KwKind:
 			p.expectClosing(token.RBrace, open)
 		}
+		tried = true
 		p.recover(func() {
 			s.Arms = append(s.Arms, p.parseArm(s.Subject))
 		}, func() { p.syncArm(depth) })

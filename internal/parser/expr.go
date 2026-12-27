@@ -413,7 +413,7 @@ func (p *parser) parseMap() ast.Expr {
 	p.next()
 	var entries []ast.MapEntry
 	for p.tok.Kind != token.RBrace {
-		if len(entries) == 0 && (startsBodyStmt(p.tok.Kind) || p.atConstructor()) {
+		if len(entries) == 0 && (startsBodyStmt(p.tok.Kind) || op != ast.OpInvalid && p.atConstructor() && !p.constructorIsKey()) {
 			p.missingOperand(op, opPos, open)
 		}
 		p.after = ast.OpInvalid
@@ -459,6 +459,34 @@ func (p *parser) atConstructor() bool {
 	}
 	name := p.peekAt(2).Kind
 	return (name == token.Ident || name.IsKeyword()) && p.peekAt(3).Kind == token.Colon
+}
+
+// constructorIsKey reports whether the call the parser is at, which
+// [parser.atConstructor] took for a constructor, goes on after its `)`
+// as a map's key does: it's a struct value with a field read from it, as
+// in `{Step(upstream: u).upstream: 1}`. A constructor in a rule's body is
+// followed by the next statement or the body's `}`.
+func (p *parser) constructorIsKey() bool {
+	depth := 0
+	for i := 1; ; i++ {
+		switch p.peekAt(i).Kind {
+		case token.LParen, token.LBracket, token.LBrace:
+			depth++
+		case token.RParen, token.RBracket, token.RBrace:
+			depth--
+		case token.EOF:
+			return false
+		}
+		if depth > 0 {
+			continue
+		}
+		switch next := p.peekAt(i + 1).Kind; next {
+		case token.RBrace, token.Ident, token.EOF:
+			return false
+		default:
+			return !startsBodyStmt(next)
+		}
+	}
 }
 
 // startsBodyStmt reports whether k starts a statement of a `when` body
