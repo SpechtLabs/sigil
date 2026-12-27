@@ -183,6 +183,8 @@ func (p *printer) stmt(s ast.Stmt, indent int) {
 		p.expr(s.Value, indent+1)
 	case *ast.WhenStmt:
 		p.when(s, indent)
+	case *ast.MatchStmt:
+		p.match(s, indent)
 	case *ast.AssertStmt:
 		p.write("assert(" + s.Reason.Text + ",")
 		p.last = s.Reason.End().Line
@@ -226,6 +228,82 @@ func (p *printer) when(s *ast.WhenStmt, indent int) {
 	}
 	p.close(closing, indent, indent+1, len(s.Body) > 0)
 	p.write("}")
+}
+
+// match prints a match with one arm per line. Blank lines and comments
+// between arms survive, as they do between the statements of a body.
+func (p *printer) match(s *ast.MatchStmt, indent int) {
+	if s == nil {
+		return
+	}
+	p.write("match ")
+	p.expr(s.Subject, indent+1)
+	p.write(" {")
+	closing := before(s.End())
+	if len(s.Arms) == 0 && !p.commentBefore(closing) {
+		p.write("}")
+		return
+	}
+	for i, arm := range s.Arms {
+		p.open(arm.Pos(), indent+1, indent+1, i > 0, true)
+		p.arm(arm, indent+1)
+	}
+	p.close(closing, indent, indent+1, len(s.Arms) > 0)
+	p.write("}")
+}
+
+// arm prints one arm: its pattern, its guard, `=>` and its body. A body
+// of one statement written without braces stays that way, on the arm's
+// line unless the source broke the line after `=>`.
+func (p *printer) arm(arm *ast.MatchArm, indent int) {
+	head := arm.Pos()
+	switch {
+	case arm.Wild != nil:
+		p.write(arm.Wild.Name)
+		head = arm.Wild.End()
+	case arm.Bare:
+		p.expr(arm.Pattern, indent+1)
+		head = arm.Pattern.End()
+	case arm.Test != nil:
+		p.write(arm.Test.Op.String() + " ")
+		p.expr(arm.Pattern, indent+1)
+		head = arm.Pattern.End()
+	}
+	if arm.Guard != nil {
+		p.write(" if ")
+		p.expr(arm.Guard, indent+1)
+		head = arm.Guard.End()
+	}
+	p.write(" =>")
+	p.last = head.Line
+	if !arm.Block {
+		if len(arm.Body) == 0 {
+			return
+		}
+		body := arm.Body[0]
+		if body.Pos().Line > head.Line {
+			p.open(body.Pos(), indent+1, indent+1, false, false)
+			p.stmt(body, indent+1)
+		} else {
+			p.write(" ")
+			p.stmt(body, indent)
+		}
+		return
+	}
+	p.write(" {")
+	closing := before(arm.End())
+	if len(arm.Body) == 0 && !p.commentBefore(closing) {
+		p.write("}")
+		p.last = arm.End().Line
+		return
+	}
+	for i, b := range arm.Body {
+		p.open(b.Pos(), indent+1, indent+1, i > 0, true)
+		p.stmt(b, indent+1)
+	}
+	p.close(closing, indent, indent+1, len(arm.Body) > 0)
+	p.write("}")
+	p.last = arm.End().Line
 }
 
 // oneLine reports whether a rule keeps its one-line form.

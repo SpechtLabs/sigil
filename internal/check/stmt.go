@@ -39,6 +39,8 @@ func (c *Checker) Policy(doc *ast.PolicyDoc, k *kind.Kind) {
 		switch s := s.(type) {
 		case *ast.WhenStmt:
 			c.when(s, env)
+		case *ast.MatchStmt:
+			c.match(s, env)
 		case *ast.AssertStmt:
 			c.assert(s, env)
 		case *ast.CallStmt:
@@ -381,14 +383,72 @@ func (c *Checker) when(s *ast.WhenStmt, env *Env) {
 		c.scope(env, s.Cond.End(), s.End(), false)
 		c.lets(lets, env)
 	}
-	for _, inner := range s.Body {
+	c.body(s.Body, env)
+}
+
+// body checks the statements of a `when` body or of a match arm, whose
+// lets the caller has declared.
+func (c *Checker) body(stmts []ast.Stmt, env *Env) {
+	for _, inner := range stmts {
 		switch inner := inner.(type) {
 		case *ast.WhenStmt:
 			c.when(inner, env)
+		case *ast.MatchStmt:
+			c.match(inner, env)
 		case *ast.AssertStmt:
 			c.assert(inner, env)
 		case *ast.CallStmt:
 			c.callStmt(inner, env)
+		}
+	}
+}
+
+// match checks a match: the subject once, then each arm's pattern against
+// it, as the comparison the pattern stands for, the arm's bool guard and
+// its body. An arm's lets are visible in its body only. An arm after a
+// wildcard without a guard can never fit, so it's reported.
+func (c *Checker) match(s *ast.MatchStmt, env *Env) {
+	subject := c.Expr(s.Subject, env)
+	var catchAll *ast.MatchArm
+	for _, arm := range s.Arms {
+		if catchAll != nil {
+			c.errorf(arm, fmt.Sprintf("the arm `%s` on line %d fits every subject; move this arm above it or remove it", ast.ArmString(catchAll), catchAll.Pos().Line),
+				"this arm can never fit")
+			catchAll = nil
+		}
+		if arm.Test != nil && subject != types.Invalid {
+			c.armTest(arm, env)
+		}
+		if arm.Guard != nil {
+			c.ExprAs(arm.Guard, env, types.Bool)
+		}
+		if arm.Wild != nil && arm.Guard == nil {
+			catchAll = arm
+		}
+		inner := env
+		if lets := letsOf(arm.Body); len(lets) > 0 {
+			inner = env.Child()
+			c.scope(inner, arm.Pos(), arm.End(), false)
+			c.lets(lets, inner)
+		}
+		c.body(arm.Body, inner)
+	}
+}
+
+// armTest checks an arm's pattern as the comparison it stands for. The
+// comparison starts at the match's subject, lines above the arm, so a
+// diagnostic about it as a whole is moved to the pattern, where the fix
+// is.
+func (c *Checker) armTest(arm *ast.MatchArm, env *Env) {
+	before := len(c.errs)
+	c.ExprAs(arm.Test, env, types.Bool)
+	for _, e := range c.errs[before:] {
+		if e.Pos != arm.Test.Pos() {
+			continue
+		}
+		e.Pos, e.End = arm.Pos(), arm.Pattern.End()
+		if arm.Bare && e.Help == "" {
+			e.Help = fmt.Sprintf("a pattern without an operator is compared with the subject for equality, `%s == %s`", ast.Sprint(arm.Test.X), ast.Sprint(arm.Pattern))
 		}
 	}
 }

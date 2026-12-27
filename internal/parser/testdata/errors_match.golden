@@ -1,0 +1,83 @@
+policy broken.arms: Route@1 [2:1-24:2]
+  match model.name { [4:1-5:2]
+  }
+  match model.name { [7:1-17:2]
+    "y" => { [10:3-10:26]
+      route(reason: c) [10:10-10:26]
+    }
+    "u" => { [16:3-16:26]
+      route(reason: g) [16:10-16:26]
+    }
+  }
+  route(reason: h) [20:10-20:26]
+  when true { [22:1-24:2]
+    route(reason: still_parsed) [23:3-23:30]
+  }
+---
+policy next.doc: Route@1 [29:1-29:25]
+
+== diagnostics ==
+
+errors_match.sigil:4:1: error: a match needs at least one arm
+  |
+4 | match model.name {
+  | ^^^^^^^^^^^^^^^^^^
+  = help: a match is written `match subject { pattern => decision(...) }`
+
+errors_match.sigil:8:3: error: expected a pattern, found `=>`
+  |
+8 |   => route(reason: a)
+  |   ^^
+  = help: an arm is written `pattern => decision(...)`, like `like "claude-*" => route(reason: family)`
+
+errors_match.sigil:9:7: error: expected `=>`, found `route`
+  |
+9 |   "x" route(reason: b)
+  |       ^^^^^
+  = help: an arm is written `pattern => decision(...)`, like `like "claude-*" => route(reason: family)`
+
+errors_match.sigil:11:7: error: a pattern can't continue with `and`
+   |
+11 |   "z" and true => route(reason: d)
+   |       ^^^
+   = help: a pattern is one value, or one operator and its operand; put a further condition after `if`, like `"prod" if actor.on_call => ...`
+
+errors_match.sigil:13:3: error: expected a decision constructor, an invocation or `{` after `=>`, found `"w"`
+   |
+13 |   "w" => let x = 1
+   |   ^^^
+   = help: an arm's body is one constructor, like `route(reason: family)`, or several statements in braces
+
+errors_match.sigil:15:10: error: expected an expression, found `=>`
+   |
+15 |   "v" if => route(reason: f)
+   |          ^^
+
+errors_match.sigil:20:3: error: expected `{`, found `"x"`
+   |
+20 |   "x" => route(reason: h)
+   |   ^^^
+   = help: a match is written `match subject { pattern => decision(...) }`
+
+errors_match.sigil:29:1: error: expected `}`, found `policy`
+   |
+29 | policy next.doc: Route@1
+   | ^^^^^^
+   = help: to close the `{` at 26:18
+
+errors_match.sigil:31:5: error: expected a name after `let`, found `match`
+   |
+31 | let match = 1
+   |     ^^^^^
+   = help: a let is written `let name = expression`
+
+errors_match.sigil:31:11: error: expected an expression, found `=`
+   |
+31 | let match = 1
+   |           ^
+
+errors_match.sigil:32:5: error: expected a name after `let`, found `if`
+   |
+32 | let if = 2
+   |     ^^
+   = help: a let is written `let name = expression`

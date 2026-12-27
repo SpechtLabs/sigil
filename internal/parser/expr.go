@@ -437,7 +437,7 @@ func (p *parser) atConstructor() bool {
 // other than a call.
 func startsBodyStmt(k token.Kind) bool {
 	switch k {
-	case token.KwWhen, token.KwLet, token.KwPub, token.KwAssert:
+	case token.KwWhen, token.KwMatch, token.KwLet, token.KwPub, token.KwAssert:
 		return true
 	}
 	return false

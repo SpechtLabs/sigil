@@ -14,6 +14,7 @@ import (
 	"github.com/spechtlabs/sigil/internal/diag"
 	"github.com/spechtlabs/sigil/internal/gokind"
 	"github.com/spechtlabs/sigil/internal/kind"
+	"github.com/spechtlabs/sigil/internal/token"
 )
 
 // reasonArg is the named argument of a constructor that names the reason.
@@ -287,6 +288,10 @@ func (pc *policyCompiler) nodes(ss []ast.Stmt, conds []*Cond) []*node {
 		switch s := s.(type) {
 		case *ast.WhenStmt:
 			out = append(out, &node{block: pc.when(s, conds)})
+		case *ast.MatchStmt:
+			for _, b := range pc.match(s, conds) {
+				out = append(out, &node{block: b})
+			}
 		case *ast.CallStmt:
 			if name, ok := pc.info.Invocations[s]; ok {
 				out = append(out, &node{invoke: pc.invoke(s, name, conds)})
@@ -308,6 +313,102 @@ func (pc *policyCompiler) when(s *ast.WhenStmt, conds []*Cond) *block {
 	b.body = pc.nodes(s.Body, append(slices.Clip(conds), c))
 	b.summary = summarize(b.body)
 	return b
+}
+
+// match compiles a match into one block per arm. An arm's block holds
+// when no earlier arm's does and its own pattern and guard do, so at most
+// one of the blocks is entered. A frame keeps each block's result, which
+// means an arm asks the arms before it without evaluating their patterns
+// again, and a pattern that raises fails the arms after it the same way,
+// since nothing can say whether they were reached.
+func (pc *policyCompiler) match(s *ast.MatchStmt, conds []*Cond) []*block {
+	subject := pc.text(s.Subject)
+	blocks := make([]*block, 0, len(s.Arms))
+	for _, arm := range s.Arms {
+		c := &Cond{Text: "match " + subject + " { " + pc.armText(arm) + " }", Pos: arm.Pos(), End: armEnd(arm)}
+		b := &block{text: c, id: pc.scope.Cond()}
+		if !pc.static {
+			b.cond = armCond(blocks, pc.armTest(arm))
+		}
+		b.body = pc.nodes(arm.Body, append(slices.Clip(conds), c))
+		b.summary = summarize(b.body)
+		blocks = append(blocks, b)
+	}
+	return blocks
+}
+
+// armTest compiles an arm's own condition: its pattern compared with the
+// subject, and its guard. A wildcard without a guard has none and returns
+// nil.
+func (pc *policyCompiler) armTest(arm *ast.MatchArm) Expr {
+	var test, guard Expr
+	if arm.Test != nil {
+		test = pc.expr(arm.Test)
+	}
+	if arm.Guard != nil {
+		guard = pc.expr(arm.Guard)
+	}
+	switch {
+	case test == nil:
+		return guard
+	case guard == nil:
+		return test
+	}
+	return func(f *Frame) Value {
+		if !Bool(test(f)) {
+			return reflect.ValueOf(false)
+		}
+		return guard(f)
+	}
+}
+
+// armCond returns the condition of the arm after earlier: none of those
+// held, and own, when the arm has a condition of its own, does.
+func armCond(earlier []*block, own Expr) Expr {
+	earlier = slices.Clone(earlier)
+	return func(f *Frame) Value {
+		for _, b := range earlier {
+			held, err := f.cond(b)
+			if err != nil {
+				panic(err) //nolint:nopanic // a runtime error unwinds to the block's own memo, which keeps it
+			}
+			if held {
+				return reflect.ValueOf(false)
+			}
+		}
+		if own == nil {
+			return reflect.ValueOf(true)
+		}
+		return own(f)
+	}
+}
+
+// armText is an arm's pattern and guard as written, for explain.
+func (pc *policyCompiler) armText(arm *ast.MatchArm) string {
+	text := ""
+	switch {
+	case arm.Wild != nil:
+		text = arm.Wild.Name
+	case arm.Bare:
+		text = pc.text(arm.Pattern)
+	case arm.Test != nil:
+		text = arm.Test.Op.String() + " " + pc.text(arm.Pattern)
+	}
+	if arm.Guard != nil {
+		text += " if " + pc.text(arm.Guard)
+	}
+	return text
+}
+
+// armEnd is the end of an arm's pattern and guard, where its `=>` follows.
+func armEnd(arm *ast.MatchArm) token.Pos {
+	switch {
+	case arm.Guard != nil:
+		return arm.Guard.End()
+	case arm.Wild != nil:
+		return arm.Wild.End()
+	}
+	return arm.Pattern.End()
 }
 
 // invoke compiles a policy invocation: the arguments are evaluated now,

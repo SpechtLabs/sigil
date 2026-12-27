@@ -105,6 +105,8 @@ func (p *parser) parsePolicyStmt() ast.Stmt {
 		return p.parseLet()
 	case token.KwWhen:
 		return p.parseWhen()
+	case token.KwMatch:
+		return p.parseMatch()
 	case token.KwAssert:
 		return p.parseAssert()
 	case token.KwEnum:
@@ -117,7 +119,7 @@ func (p *parser) parsePolicyStmt() ast.Stmt {
 		p.errorTok(p.tok, fmt.Sprintf("expected a statement, found `%s`", p.tok.Text),
 			fmt.Sprintf("a bare name isn't a statement; an invocation needs parentheses, like `%s()`", p.tok.Text))
 	}
-	p.unexpected("`param`, `let`, `when`, `assert` or an invocation", "")
+	p.unexpected("`param`, `let`, `when`, `match`, `assert` or an invocation", "")
 	return nil
 }
 
@@ -234,7 +236,7 @@ func (p *parser) skipToBrace() {
 	for {
 		switch p.tok.Kind {
 		case token.LBrace, token.RBrace, token.EOF, token.Separator,
-			token.KwUse, token.KwParam, token.KwLet, token.KwPub, token.KwWhen, token.KwAssert:
+			token.KwUse, token.KwParam, token.KwLet, token.KwPub, token.KwWhen, token.KwMatch, token.KwAssert:
 			return
 		}
 		if p.atHeader(p.tok) {
@@ -268,10 +270,12 @@ func (p *parser) parseBody(open token.Token) []ast.Stmt {
 // statement found here is parsed and dropped, with an error saying where
 // it belongs, so the rest of the body still parses.
 func (p *parser) parseBodyStmt() ast.Stmt {
-	const want = "a decision constructor, invocation, `when`, `let` or `assert`"
+	const want = "a decision constructor, invocation, `when`, `match`, `let` or `assert`"
 	switch p.tok.Kind {
 	case token.KwWhen:
 		return p.parseWhen()
+	case token.KwMatch:
+		return p.parseMatch()
 	case token.KwLet:
 		return p.parseLet()
 	case token.KwPub:
@@ -301,6 +305,137 @@ func (p *parser) parseBodyStmt() ast.Stmt {
 	}
 	p.unexpected(want, "")
 	return nil
+}
+
+// parseMatch parses `match subject { arms }`. The subject ends at the `{`,
+// as a `when` condition does. Each arm is parsed on its own, so an error
+// in one doesn't lose the others.
+func (p *parser) parseMatch() *ast.MatchStmt {
+	const shape = "a match is written `match subject { pattern => decision(...) }`"
+	defer p.unnest()
+	p.nest("this `match`", p.skipWhen)
+	kw := p.tok
+	p.next()
+	s := &ast.MatchStmt{}
+	p.after = ast.OpInvalid
+	s.Subject = p.parseExpr(lowest)
+	open := p.expect(token.LBrace, shape)
+	depth := p.brackets
+	for {
+		switch p.tok.Kind {
+		case token.RBrace:
+			if len(s.Arms) == 0 {
+				p.report(kw.Pos, p.tok.End, "a match needs at least one arm", shape)
+			}
+			s.Span = ast.Span{From: kw.Pos, To: p.tok.End}
+			p.next()
+			return s
+		case token.EOF, token.Separator, token.KwPolicy, token.KwModule, token.KwKind:
+			p.expectClosing(token.RBrace, open)
+		}
+		p.recover(func() {
+			s.Arms = append(s.Arms, p.parseArm(s.Subject))
+		}, func() { p.syncArm(depth) })
+	}
+}
+
+// parseArm parses one arm of a match over subject: a pattern, an optional
+// `if` guard, `=>` and a body.
+func (p *parser) parseArm(subject ast.Expr) *ast.MatchArm {
+	const shape = "an arm is written `pattern => decision(...)`, like `like \"claude-*\" => route(reason: family)`"
+	arm := &ast.MatchArm{}
+	start := p.tok.Pos
+	switch op, isOp := p.armOp(); {
+	case p.tok.Kind == token.Ident && p.tok.Text == "_" && (p.peek().Kind == token.FatArrow || p.peek().Kind == token.KwIf):
+		arm.Wild = &ast.Ident{Name: p.tok.Text, Span: span(p.tok)}
+		p.next()
+	case isOp:
+		opPos := p.tok.Pos
+		for range op.ntok {
+			p.next()
+		}
+		p.after, p.afterPos = op.op, opPos
+		arm.Pattern = p.parseExpr(bpCmp + 1)
+		arm.Test = &ast.BinaryExpr{X: subject, Y: arm.Pattern, OpPos: opPos, Op: op.op}
+	default:
+		switch p.tok.Kind {
+		case token.FatArrow, token.KwIf:
+			p.unexpected("a pattern", shape)
+		case token.KwWhen, token.KwMatch, token.KwLet, token.KwPub, token.KwAssert:
+			p.unexpected("a pattern", "a match holds arms, not statements; "+shape)
+		}
+		p.after = ast.OpInvalid
+		arm.Pattern = p.parseExpr(bpCoalesce)
+		arm.Bare = true
+		arm.Test = &ast.BinaryExpr{X: subject, Y: arm.Pattern, OpPos: arm.Pattern.Pos(), Op: ast.OpEq}
+		if next, more := p.infix(); more && next.bp <= bpCmp {
+			p.errorTok(p.tok, fmt.Sprintf("a pattern can't continue with `%s`", p.tok.Text),
+				"a pattern is one value, or one operator and its operand; put a further condition after `if`, like `\"prod\" if actor.on_call => ...`")
+		}
+	}
+	if p.tok.Kind == token.KwIf {
+		p.next()
+		p.after = ast.OpInvalid
+		arm.Guard = p.parseExpr(lowest)
+	}
+	p.expect(token.FatArrow, shape)
+	end := p.tok.End
+	switch p.tok.Kind {
+	case token.LBrace:
+		open := p.tok
+		p.next()
+		arm.Block = true
+		arm.Body = p.parseBody(open)
+		end = p.tok.End
+		p.next()
+	case token.KwAssert:
+		a := p.parseAssert()
+		arm.Body, end = []ast.Stmt{a}, a.End()
+	case token.Ident:
+		if p.peek().Kind != token.LParen {
+			p.unexpected("a decision constructor, an invocation or `{` after `=>`", shape)
+		}
+		c := p.parseCall()
+		arm.Body, end = []ast.Stmt{c}, c.End()
+	default:
+		p.unexpected("a decision constructor, an invocation or `{` after `=>`",
+			"an arm's body is one constructor, like `route(reason: family)`, or several statements in braces")
+	}
+	arm.Span = ast.Span{From: start, To: end}
+	return arm
+}
+
+// armOp classifies the current token as the comparison operator that
+// starts a pattern, such as `like` or `not in`. A `not` that isn't followed
+// by `in`, and anything that isn't a comparison, starts an operand instead.
+func (p *parser) armOp() (infixOp, bool) {
+	switch p.tok.Kind {
+	case token.Eq, token.NotEq, token.Lt, token.LtEq, token.Gt, token.GtEq,
+		token.KwIn, token.KwHas, token.KwLike, token.KwMatches:
+		return p.infix()
+	case token.KwNot, token.KwAll, token.KwAny, token.KwOne, token.KwExclusive:
+		if p.peek().Kind == token.KwIn {
+			return p.infix()
+		}
+	}
+	return infixOp{}, false
+}
+
+// syncArm skips to the start of the next arm of a match whose arms sit at
+// bracket depth depth, or to the brace that closes the match. An arm has
+// no keyword to look for, so the next one starts after the parenthesis or
+// brace that ends this arm's body and returns to the match's own depth.
+// Anything that ends the document stops the skip too.
+func (p *parser) syncArm(depth int) {
+	p.sync(func(t token.Token) bool {
+		if t.Kind == token.Separator || p.atHeader(t) {
+			return true
+		}
+		if p.brackets > depth {
+			return false
+		}
+		return t.Kind == token.RBrace || p.prev == token.RParen || p.prev == token.RBrace
+	})
 }
 
 // parseAssert parses `assert("reason", cond)`. The reason comes first, as

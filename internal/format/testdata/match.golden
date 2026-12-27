@@ -1,0 +1,39 @@
+policy gateway.models: Route@1
+
+let claude = ["bedrock", "foundry-claude"]
+
+match model.name {
+  // preview first
+  "claude-opus-latest" if "platform" in user.groups => serve(reason: preview, as: "claude-opus-5-7")
+
+  like "claude-fable-*" =>
+    route(reason: must_not_be_stored, via: ["bedrock-zdr"])
+  like "claude-*" => route(reason: bedrock_first, via: claude) // trailing
+
+  // two blank lines above become one
+  in ["gpt-6", "gpt-7"] => {
+    let both = ["bedrock", "foundry-gpt"]
+    route(reason: fill_quota, via: both) // inside
+    // before the brace
+  }
+  not in ["a"] => {}
+  matches `^o[0-9]$` if user.trial
+    and not user.blocked => deny(reason: trial)
+  _ => route(reason: fallback, via: [
+    "last",
+  ])
+  // after the last arm
+}
+
+when true {
+  match request.tokens {
+    >= 100 => deny(reason: too_large)
+    < 0 => assert("non_negative", false)
+  }
+}
+
+match user.tier {
+  premium => {
+    when user.active { route(reason: tier, via: claude) }
+  }
+}

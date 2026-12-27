@@ -340,6 +340,8 @@ func (l *linter) invocationsIn(d *bundle.Document, stmts []ast.Stmt, gated bool,
 		switch s := s.(type) {
 		case *ast.WhenStmt:
 			l.invocationsIn(d, s.Body, true, seen)
+		case *ast.MatchStmt:
+			l.invocationsIn(d, ast.Nested(s), true, seen)
 		case *ast.CallStmt:
 			target, ok := d.Info.Invocations[s]
 			if !ok {
@@ -434,13 +436,12 @@ func (l *linter) pathMatchesName(d *bundle.Document, header ast.Node) {
 		"%s is in %s, not in a file named after it", d.Name, d.File)
 }
 
-// walkStmts calls fn for every statement, descending into `when` bodies.
+// walkStmts calls fn for every statement, descending into `when` bodies
+// and the arms of a match.
 func walkStmts(stmts []ast.Stmt, fn func(ast.Stmt)) {
 	for _, s := range stmts {
 		fn(s)
-		if w, ok := s.(*ast.WhenStmt); ok {
-			walkStmts(w.Body, fn)
-		}
+		walkStmts(ast.Nested(s), fn)
 	}
 }
 
@@ -463,6 +464,11 @@ func eachExpr(d *bundle.Document, s ast.Stmt, fn func(ast.Expr)) {
 		visit(s.Default, s.Min, s.Max)
 	case *ast.WhenStmt:
 		visit(s.Cond)
+	case *ast.MatchStmt:
+		visit(s.Subject)
+		for _, arm := range s.Arms {
+			visit(arm.Pattern, arm.Guard)
+		}
 	case *ast.AssertStmt:
 		visit(s.Cond)
 	case *ast.CallStmt:

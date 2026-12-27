@@ -139,6 +139,22 @@ func (r *resolver) stmts(stmts []ast.Stmt) *target {
 				return r.expr(s.Cond)
 			}
 			return r.stmts(s.Body)
+		case *ast.MatchStmt:
+			if r.at(s.Subject) {
+				return r.expr(s.Subject)
+			}
+			for _, arm := range s.Arms {
+				switch {
+				case !r.at(arm):
+				case arm.Pattern != nil && r.at(arm.Pattern):
+					return r.expr(arm.Pattern)
+				case arm.Guard != nil && r.at(arm.Guard):
+					return r.expr(arm.Guard)
+				default:
+					return r.stmts(arm.Body)
+				}
+			}
+			return nil
 		case *ast.AssertStmt:
 			return r.expr(s.Cond)
 		case *ast.CallStmt:
@@ -561,8 +577,8 @@ func letInStmts(stmts []ast.Stmt, name string) *ast.LetStmt {
 			if s.Name.Name == name {
 				return s
 			}
-		case *ast.WhenStmt:
-			if l := letInStmts(s.Body, name); l != nil {
+		case *ast.WhenStmt, *ast.MatchStmt:
+			if l := letInStmts(ast.Nested(s), name); l != nil {
 				return l
 			}
 		}

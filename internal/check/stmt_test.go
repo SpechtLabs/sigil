@@ -41,6 +41,67 @@ func TestPolicy(t *testing.T) {
 		help string   // of the first error
 		lets string   // Info.Lets names in order, when relevant
 	}{
+		{name: "a match with every kind of arm", src: `policy p: Test@1
+match environment {
+  "production" if release.hotfix => approve(reason: release_manager)
+  like "stag*" => deny(reason: not_eligible)
+  in ["dev", "test"] => {
+    let who = actor.name
+    review(reason: service_owner, approvers: [who])
+  }
+  _ => deny(reason: not_eligible)
+}`, lets: "who"},
+		{name: "a match over an enum and over a duration", src: `policy p: Test@1
+match service.tier {
+  critical => deny(reason: not_eligible)
+  in [standard, internal] => deny(reason: soak_too_short)
+}
+when release.hotfix {
+  match release.soak {
+    >= 24h => approve(reason: release_manager)
+    < 1h => deny(reason: soak_too_short)
+  }
+}`},
+		{name: "a pattern of another type is reported at the arm", src: `policy p: Test@1
+match environment {
+  1 => deny(reason: not_eligible)
+}`, errs: []string{"3:3: `==` needs operands of the same type, found string and int"},
+			help: "a pattern without an operator is compared with the subject for equality, `environment == 1`"},
+		{name: "a pattern's operator is checked like the comparison", src: `policy p: Test@1
+match environment {
+  like 2 => deny(reason: not_eligible)
+}
+match actor.roles {
+  has "admin" => deny(reason: not_eligible)
+}`, errs: []string{"3:8: the pattern after `like` must be a string literal", "6:3: `has` needs a map on the left, found list<string>"}},
+		{name: "a guard is a bool", src: `policy p: Test@1
+match environment {
+  "x" if actor.name => deny(reason: not_eligible)
+}`, errs: []string{"3:10: expected bool, found string"}},
+		{name: "a broken subject is reported once", src: `policy p: Test@1
+match nope {
+  1 => deny(reason: not_eligible)
+  "a" => deny(reason: nope)
+}`, errs: []string{"2:7: unknown name `nope`", "4:23: decision deny has no reason `nope`"}},
+		{name: "an arm after a wildcard can never fit", src: `policy p: Test@1
+match environment {
+  _ => deny(reason: not_eligible)
+  "a" => deny(reason: not_eligible)
+  "b" => deny(reason: not_eligible)
+}`, errs: []string{"4:3: this arm can never fit"}, help: "the arm `_` on line 3 fits every subject; move this arm above it or remove it"},
+		{name: "a guarded wildcard doesn't end the match", src: `policy p: Test@1
+match environment {
+  _ if release.hotfix => deny(reason: not_eligible)
+  "a" => deny(reason: not_eligible)
+}`},
+		{name: "an arm's let stays in its arm", src: `policy p: Test@1
+match environment {
+  "a" => {
+    let inner = true
+    deny(reason: not_eligible)
+  }
+  "b" if inner => deny(reason: not_eligible)
+}`, errs: []string{"7:10: unknown name `inner`"}},
 		{name: "the guardrails policy", src: `policy deploy.guardrails: Test@1
 param min_soak: duration = 24h
 let eligible = "deployer" in actor.roles and environment == "production"

@@ -200,6 +200,8 @@ func describe(s ast.Stmt) string {
 		return "`param`"
 	case *ast.WhenStmt:
 		return "`when`"
+	case *ast.MatchStmt:
+		return "`match`"
 	case *ast.AssertStmt:
 		return "`assert`"
 	case *ast.CallStmt:
@@ -280,7 +282,7 @@ func (p *parser) syncDoc() {
 func (p *parser) syncTop() {
 	p.sync(func(t token.Token) bool {
 		switch t.Kind {
-		case token.KwUse, token.KwParam, token.KwLet, token.KwPub, token.KwWhen, token.KwAssert, token.Separator:
+		case token.KwUse, token.KwParam, token.KwLet, token.KwPub, token.KwWhen, token.KwMatch, token.KwAssert, token.Separator:
 			return true
 		case token.Ident:
 			return p.peek().Kind == token.LParen
@@ -295,7 +297,7 @@ func (p *parser) syncTop() {
 func (p *parser) syncBody() {
 	p.sync(func(t token.Token) bool {
 		switch t.Kind {
-		case token.KwWhen, token.KwAssert, token.RBrace,
+		case token.KwWhen, token.KwMatch, token.KwAssert, token.RBrace,
 			token.KwUse, token.KwParam, token.KwLet, token.KwPub, token.Separator:
 			return true
 		case token.Ident:
