@@ -93,7 +93,7 @@ assert("no_self_review", all r in outcome.review: requestor.name not in r.approv
 
 With `any`, one clean review would hide a self-review next to it. `all` over no candidates is true, which is what a guardrail wants when the decision didn't fire.
 
-Candidates also have no equality and no order a policy can see. The order a collecting kind returns them in falls back to source position, so an assert that read `outcome.review[0]` would change its answer when someone moved a rule. A policy can range over candidates with `any`, `all` or `filter` and read each one's fields, and nothing else.
+Candidates also have no equality and no order a policy can see. The order a collecting kind returns them in falls back to source position, so an assert that read `outcome.review[0]` would change its answer when someone moved a rule. A policy can range over candidates with `any`, `all`, `filter` or `collect` and read each one's fields, and nothing else.
 
 ## `exclusive` in the kind, or an assert in a policy
 

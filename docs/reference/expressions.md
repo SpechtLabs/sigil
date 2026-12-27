@@ -7,7 +7,7 @@ permalink: /reference/expressions/
 
 Every operator in the policy language: its precedence, the operand types it accepts and what it evaluates to.
 
-- Expressions appear in `when` conditions, `assert` conditions, `let` bindings, param defaults, policy invocation arguments and decision payloads.
+- Expressions appear in `when` conditions, the subject, patterns and guards of a `match`, `assert` conditions, `let` bindings, param defaults, policy invocation arguments and decision payloads.
 - Every expression has a static type that the compiler knows before evaluation.
 - Nothing converts between types implicitly. The types are on [Types](/reference/types/).
 
@@ -35,7 +35,8 @@ From lowest to highest:
 | 8     | `.field` `?.field` `[key]` `f(args)` | left (postfix) | Field access, optional chaining, map or list index, host function call |
 
 - Parentheses override precedence.
-- Quantifiers (`any x in xs: ...`, `all x in xs: ...`) and filters (`filter x in xs: ...`) aren't in the table. They're prefix forms whose body extends as far right as possible; see [Quantifiers](#quantifiers) and [Filters](#filters).
+- Quantifiers (`any x in xs: ...`, `all x in xs: ...`), filters (`filter x in xs: ...`) and collects (`collect x in xs: ...`) aren't in the table. They're prefix forms whose body extends as far right as possible; see [Quantifiers](#quantifiers), [Filters](#filters) and [Collect](#collect).
+- A [struct value](#struct-values), `Step(upstream: "bedrock")`, is an operand like a literal, and the postfix forms apply to it.
 - Level-4 operators are non-associative. `a < b < c`, `a == b == c` and `a in b == c` are compile errors; add parentheses.
 - `xor` shares level 1 with `or` but can't be chained or mixed with it. `a xor b xor c` and `a or b xor c` are compile errors; add parentheses.
 
@@ -205,7 +206,7 @@ release.ticket ?? "none"
 - `b` is only evaluated when `a` is absent.
 - `??` is right-associative: `a ?? b ?? c` means `a ?? (b ?? c)` and works when `a` and `b` are `?T` and `c` is `T`.
 - `??` on a value that isn't optional is a compile error.
-- Struct types have no literal, so the only default for an optional struct (`?Release`) is another value of that struct type, such as an input: `(parent_release ?? release).soak`. Its fields are usually read with [optional chaining](#optional-chaining) instead.
+- The default for an optional struct (`?Release`) is another value of that struct type, such as an input or a [struct value](#struct-values): `(parent_release ?? release).soak`. Its fields are usually read with [optional chaining](#optional-chaining) instead.
 
 ## Optional chaining
 
@@ -298,6 +299,42 @@ Host function calls:
 - Host functions must be pure.
 - An error returned by a host function is a runtime error.
 
+## Struct values
+
+```sigil
+// assuming the kind declares `type Step { upstream: string  until: ?int }`
+// and a decision `route` with `via: list<Step>`
+let primary = Step(upstream: "bedrock", until: 80)
+let last = Step(upstream: "foundry") // `until` is absent
+
+when model.name like "claude-*" {
+  route(reason: fill_quota, via: [primary, last])
+}
+```
+
+`T(field: value, ...)` builds a value of the struct type `T`.
+
+- `T` is a [struct type](/reference/types/#struct-types) the kind declares. A policy can't declare one.
+- The fields are given by name, in any order, each one once. A trailing comma is allowed.
+- Every value must have its field's type. An empty `[]` and a bare enum value take their type from the field.
+- A field of an optional type `?T` takes a value of type `T`, or is left out, which makes it absent. Every other field must be given.
+- Its value can't be optional itself: to pass a `?int` on, unwrap it with `??` first.
+- The named fields are what tell a struct value from a host function call, whose arguments are positional. `Step()` is read as a call, so a struct value names at least one field.
+- A struct value is a value like one that came from input: it can be bound with `let`, put in a list, passed in a payload or to a host function, and read with `.field`.
+- It isn't a constant. A param default can't hold one, and neither can an [invocation](/reference/policy-files/#policy-invocation) argument.
+- Structs still have no equality, so two struct values can't be compared with `==` or tested with `in`.
+- A decision can't be built this way: `let d = deny(reason: not_eligible)` is a compile error, because a constructor is a statement.
+
+```text
+gateway/models.sigil:4:35: error: type Step needs field `upstream`
+  |
+4 |   route(reason: fill_quota, via: [Step(until: 80)])
+  |                                   ^^^^^^^^^^^^^^^
+  = help: Step has: upstream, until; only a field of an optional type, `?T`, can be left out
+```
+
+In a Go host, the value reaches the host as the Go struct the kind's type was declared from, the same type an input of that struct type has.
+
 ## Quantifiers
 
 ```sigil
@@ -344,7 +381,7 @@ filter r in actor.roles: r like "prod-*"
 - A filter never stops early. Its body runs for every element.
 - The quantifier rules apply; see [Quantifiers](#quantifiers).
 - As the operand of an operator, a filter needs parentheses.
-- A filter or a quantifier can't be an [invocation](/reference/policy-files/#policy-invocation) argument; arguments are bound when the policy compiles.
+- A filter, a collect or a quantifier can't be an [invocation](/reference/policy-files/#policy-invocation) argument; arguments are bound when the policy compiles.
 
 ```sigil
 "prod-admin" in (filter r in actor.roles: r like "prod-*")
@@ -353,6 +390,31 @@ let approvers = filter a in managers: a != requestor.name
 ```
 
 For the approver recipe, including what to do when the filter leaves nobody, see [Keep the requestor off the approvers](/guides/patterns/#keep-the-requestor-off-the-approvers).
+
+## Collect
+
+```sigil
+collect r in actor.roles: r like "sre-*"                // list<bool>
+collect f in fallbacks: Step(upstream: f)               // list<Step>, with the kind under Struct values
+collect s in steps: s.upstream                          // list<string>
+```
+
+`collect x in xs: value` is the list of `value` for every element of `xs`.
+
+- The result is a `list<T>`, where `T` is the type of `value`. It has one element per element of `xs`, in the same order.
+- `value` is any expression of one type, a [struct value](#struct-values) among them. It doesn't have to read `x`.
+- The type of `value` must be known from the expression alone. `collect x in xs: []` is a compile error, since nothing gives the `[]` an element type.
+- Over an empty list, the result is the empty list.
+- A collect never stops early. Its body runs for every element.
+- The quantifier rules apply to the range and the variable; see [Quantifiers](#quantifiers). Only the body differs: it's the value, not a `bool` condition.
+- The body extends as far right as possible, and `sigil fmt` adds the same parentheses around it as around a quantifier's.
+- As the operand of an operator, a collect needs parentheses.
+- A collect keeps every element. To drop some, range over a [filter](#filters).
+
+```sigil
+"foundry" in (collect s in steps: s.upstream)
+let capped = collect s in (filter s in steps: present s.until): s.upstream
+```
 
 ## Enum values
 
@@ -363,7 +425,7 @@ let fallback = internal
 let plan = Plan.standard   // with `enum Plan: standard | premium` declared too
 ```
 
-An enum value is written as its bare name, or qualified with its enum's name, `Tier.critical`. A bare name that isn't a local name (a `let`, param, import, quantifier or filter variable, input, host function or decision) resolves against the kind's [enums](/reference/types/#enums):
+An enum value is written as its bare name, or qualified with its enum's name, `Tier.critical`. A bare name that isn't a local name (a `let`, param, import, quantifier, filter or collect variable, input, host function or decision) resolves against the kind's [enums](/reference/types/#enums):
 
 | Form             | Rule                                                                                                                      | Example                                                  |
 | ---------------- | ------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- |
@@ -376,7 +438,7 @@ The contexts that expect a type are the ones that give an empty `[]` its type:
 
 - the other operand of `==`, `!=`, `in`, `not in`, the list operators, `has` and `??`,
 - another element of the same list or map literal,
-- the declared type of a param default, payload field, host function parameter, invocation argument or map index key.
+- the declared type of a param default, payload field, [struct value](#struct-values) field, host function parameter, invocation argument or map index key.
 
 Rules:
 
@@ -443,8 +505,8 @@ assert("short_admin_grants", all g in outcome.admin: g.ttl <= 8h)
 - On one candidate, `r.reason` is a [decision value](#decision-values-and-outcome) with its reason, so `r.reason == review.manager_approval` and `r.reason in [review]` both work.
 - A kind can't declare a payload field called `reason`. A decision without a payload gives candidates that only have `reason`.
 - `all` over no candidates is true.
-- A policy can range over candidates with `any`, `all` or [`filter`](#filters) and read each one's fields, and nothing else. Indexing the list, comparing candidates with `==` or `in`, and putting one into a list or map literal are compile errors that say so.
-- A filter over candidates is a list of candidates, with the same rules.
+- A policy can range over candidates with `any`, `all`, [`filter`](#filters) or [`collect`](#collect) and read each one's fields, and nothing else. Indexing the list, comparing candidates with `==` or `in`, and putting one into a list or map literal are compile errors that say so.
+- A filter over candidates is a list of candidates, with the same rules. A collect over candidates is a list of whatever its body reads, such as `collect r in outcome.review: r.approvers`.
 - Candidates only exist in `assert` conditions.
 
 The list holds exactly the candidates the host acts on, the ones `Decision[T].MatchAll` returns in Go:
@@ -460,5 +522,6 @@ Why guardrails use `all`, and why candidates have no equality or order: [Asserts
 
 - Operands are evaluated left to right.
 - `and`, `or`, `??` and quantifiers skip work they don't need. Anything they skip can't raise a runtime error.
-- A filter runs its body for every element, so a body that raises a runtime error for any element fails the filter.
+- A filter or a collect runs its body for every element, so a body that raises a runtime error for any element fails it.
+- The fields of a struct value are evaluated in the order they're written.
 - Expressions have no side effects and host functions are pure, so evaluation order is otherwise unobservable.

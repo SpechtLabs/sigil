@@ -56,15 +56,15 @@ Default `warn`. Fires when a `let` that isn't `pub` is never read. Only private 
 
 ### `gated-assert`
 
-Default `warn`. Fires when a policy that contains asserts, directly or through the policies it invokes, is invoked inside `when` and isn't required, by `require:` in [the configuration file](/reference/config/) or by `--require`. Its asserts only run while the gate holds.
+Default `warn`. Fires when a policy that contains asserts, directly or through the policies it invokes, is invoked inside `when` or in a `match` arm and isn't required, by `require:` in [the configuration file](/reference/config/) or by `--require`. Its asserts only run while the gate holds.
 
 ### `gated-deny`
 
-Default `warn`. Fires when a policy that contains denies, directly or through the policies it invokes, is invoked inside `when` and isn't required, by `require:` in [the configuration file](/reference/config/) or by `--require`. Its denies only fire while the gate holds. A deny is a constructor of the decision a `collect one` kind ranks highest; a `collect all` kind has none.
+Default `warn`. Fires when a policy that contains denies, directly or through the policies it invokes, is invoked inside `when` or in a `match` arm and isn't required, by `require:` in [the configuration file](/reference/config/) or by `--require`. Its denies only fire while the gate holds. A deny is a constructor of the decision a `collect one` kind ranks highest; a `collect all` kind has none.
 
 ### `duplicate-invocation`
 
-Default `warn`. Fires when a document invokes the same policy twice with identical arguments, in any order.
+Default `warn`. Fires when a document invokes the same policy twice with identical arguments, in any order. The same invocation in two arms of one `match` isn't reported, since only one arm applies.
 
 ### `qualified-imports`
 

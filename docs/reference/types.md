@@ -22,7 +22,7 @@ Sigil is statically typed. The compiler knows the type of every input, param, le
 | `list<T>`    | `["a", "b"]` | `[]`            |                                                                                                |
 | `map<K, V>`  | `{"k": "v"}` | `{}`            | Missing key yields the zero value of `V`, like Go                                              |
 | `?T`         | none         | absent          | Optional, from Go pointer fields. Unwrapped with `??`; an optional struct is read with `?.`    |
-| Struct types | none         | all fields zero | Declared in the kind, reached with `.field`                                                    |
+| Struct types | `Step(upstream: "a")` | all fields zero | Declared in the kind, reached with `.field`, built by naming the fields               |
 | Enums        | `critical`   | none            | Declared in the kind. A bare value typed by context, or `Tier.critical`. Not ordered           |
 | `decision`   | `approve`    | none            | A decision's name as a value; only useful in `assert`                                          |
 | Candidates   | none         | none            | `outcome.review` in an `assert`: one decision's payload and reason. Ranged over, never indexed |
@@ -37,7 +37,7 @@ Opaque types ordered by the host, for versions and similar values: see [Host-ord
 
 ### `bool`
 
-The only type a `when` condition, an `assert` condition, a quantifier or filter body, or an operand of `and`, `or`, `xor` and `not` can have.
+The only type a `when` condition, the guard of a `match` arm, an `assert` condition, a quantifier or filter body, or an operand of `and`, `or`, `xor` and `not` can have.
 
 ### `int` and `float`
 
@@ -76,7 +76,7 @@ An empty literal `[]` takes its element type from context:
 
 - the declared type of a param,
 - the other operand of `in`, `all in`, `any in`, `one in`, `exclusive in`, `has` or `??`,
-- the payload field or host function parameter it's passed to,
+- the payload field, [struct value](/reference/expressions/#struct-values) field or host function parameter it's passed to,
 - another element of the list or map it sits in.
 
 An empty list with no context, such as `let nothing = []`, is a compile error. `actor.regions != []` is a compile error too: the `[]` takes `list<string>` from the other side, and `==` and `!=` aren't defined for lists. To test for emptiness, use a quantifier or a host function; see [Test whether a list is empty](/guides/patterns/#test-whether-a-list-is-empty).
@@ -126,7 +126,7 @@ release.ticket ?? "none" == "CHG-1042"      // ok
 release.ticket == "CHG-1042"                // compile error: `==` can't compare ?string
 ```
 
-An optional struct has no literal to put on the right of `??`, so its fields are read with [optional chaining](/reference/expressions/#optional-chaining). `release?.soak` is a `?duration`, which then unwraps as usual:
+The fields of an optional struct are read with [optional chaining](/reference/expressions/#optional-chaining), which needs no whole struct as a default on the right of `??`. `release?.soak` is a `?duration`, which then unwraps as usual:
 
 ```sigil
 // assuming the kind declares `release: ?Release`
@@ -148,7 +148,9 @@ type Service {
 
 A struct type is a named set of typed fields, declared in the kind.
 
-- Policies reach fields with `.field` and can't construct struct values.
+- Policies reach fields with `.field`.
+- A policy builds a value by naming the type and its fields, `Service(name: "payments-api", tier: critical, owners: [], labels: {})`. Every field is given except those of an optional type, which may be left out and are then absent; see [Struct values](/reference/expressions/#struct-values).
+- A policy can't declare a struct type, and a struct value isn't a constant, so a param default can't hold one.
 - Accessing a field the type doesn't declare, such as `service.teir`, is a compile error.
 - Struct names and field names are identifiers.
 - Struct types are nominal: two struct types with the same fields are still different types.
@@ -219,6 +221,7 @@ The rules for each operator are on [Expressions](/reference/expressions/).
 ## Type inference
 
 - `let` bindings have no annotation. Their type is the type of the expression.
+- A struct value has the type it names, and `collect x in xs: value` is a list of the type of `value`.
 - `param` declarations always carry a type.
 - A bare enum value takes its enum from the context it's used in, and a qualified one, `Tier.critical`, names it; see [Enum values](/reference/expressions/#enum-values).
 - Decision payload fields and host function parameters take their types from the kind, and arguments must match exactly.

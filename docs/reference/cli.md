@@ -171,11 +171,12 @@ The canonical style:
 | Line ends                                                         | No trailing whitespace; one newline at the end of the file                                                                                                                   |
 | Document header                                                   | Followed by a blank line                                                                                                                                                     |
 | Top-level statement groups                                        | A blank line between groups: `use`s, `param`s, `let`s and `assert`s in policies and modules; `input`s, `fn`s, and the `collect`, `precedence` and `exclusive` lines in kinds |
-| `when` block, invocation, `enum`, `type`, `decision`              | Stands alone, with a blank line around it                                                                                                                                    |
+| `when` block, `match` block, invocation, `enum`, `type`, `decision` | Stands alone, with a blank line around it                                                                                                                                  |
 | `default` and `conflict` in a kind                                | Together, with a blank line around them and none between them                                                                                                                |
 | `decision` body                                                   | `reason:` first, then the payload fields in declaration order, one per line                                                                                                  |
 | Decision constructor with a positional reason                     | The reason labeled and placed first: `deny(reason: soak_too_short)`                                                                                                          |
-| Blank lines inside a `when` body                                  | Only the author's, never more than one in a row                                                                                                                              |
+| Blank lines inside a `when` body or between `match` arms          | Only the author's, never more than one in a row                                                                                                                              |
+| `match` arm                                                       | One per line. A body without braces stays on the arm's line, or on the next line, one level in, when the source broke the line after `=>`                                    |
 | Several documents in one file                                     | One `---` line between each pair, with a blank line on each side; none before the first or after the last                                                                    |
 | Line breaks                                                       | Follow the author, the way `gofmt` does                                                                                                                                      |
 | `and`, `or`, `xor` chain                                          | Breaks only where the source broke next to the operator, always before the operator; continuation lines one level deeper than the statement                                  |
@@ -183,7 +184,7 @@ The canonical style:
 | List, map or argument list whose first item started a new line    | One item per line and a trailing comma                                                                                                                                       |
 | Any other list, map or argument list                              | Joined onto one line                                                                                                                                                         |
 | `when` with a single decision, invocation or assert on one line   | Stays on one line: `when frozen { deny(reason: freeze) }`                                                                                                                    |
-| Quantifier or filter body whose top level is `and`, `or` or `xor` | Gets parentheses: `any r in actor.roles: (r like "sre-*" and release.hotfix)`. They change nothing, since a body extends as far right as possible                            |
+| Quantifier, filter or collect body whose top level is `and`, `or` or `xor` | Gets parentheses: `any r in actor.roles: (r like "sre-*" and release.hotfix)`. They change nothing, since a body extends as far right as possible                            |
 | Other parentheses                                                 | Neither added nor removed                                                                                                                                                    |
 | Literals                                                          | Keep their source text, so a raw string stays raw                                                                                                                            |
 | Comment on the same line as code                                  | Stays there                                                                                                                                                                  |
@@ -606,6 +607,7 @@ payments.production: 7 rules from 3 policies and 1 module
 
 - Params show as their bound values. A policy explained on its own, without a policy that invokes it, shows a required param by its name, `approvers = approvers`, since nothing binds it.
 - `let`s stay by name, so a condition reads the way its author wrote it.
+- A rule in a [`match`](/reference/policy-files/#match) arm shows the arm as one of its conditions, `match service.tier { in [standard, internal] }`: the subject, then the arm's pattern and guard. It holds when that arm is the first that fits, so the arms above it aren't repeated.
 
 ::: warning Planned
 `--input`, which would also mark which rules fired and which candidate won, doesn't exist yet; see [explain --input](/project/planned/#explain-input).
@@ -1181,7 +1183,7 @@ Completion works in a document that doesn't parse, as it's being typed.
 | Inside `use path.{` | The pub lets of `path` the import doesn't list yet |
 | After `param name:` | The built-in types, `list`, `map`, and the kind's struct types and enums |
 | After a param's default and `,` | `min`, `max` |
-| An operand | Inputs, lets, imported lets, params, quantifier and filter variables, host functions with their signatures, enum values, enums, imported modules, `any`, `all`, `filter`, `not`, `present`, `true`, `false`; in an assert, the decisions and `outcome` |
+| An operand | Inputs, lets, imported lets, params, quantifier, filter and collect variables, host functions with their signatures, enum values, enums, imported modules, `any`, `all`, `filter`, `collect`, `not`, `present`, `true`, `false`; in an assert, the decisions and `outcome` |
 | An operand of a known type | The same, with what has that type first: names, the fields of inputs and variables such as `service.name`, enum values, `true` and `false`, and a literal: a duration, `""`, `[]` or `{}`. The best match is preselected |
 | A param's default or bound, an invoked policy's argument | The literals and enum values of the param's type, or `true` and `false`; these are constants |
 | After a number, where a duration is expected | The number with each unit: `24d`, `24h`, `24m`, `24s`, `24ms` |
@@ -1243,6 +1245,7 @@ When the editor's completion takes snippets, these completions insert one. Every
 | `let`, `pub let` | `let name = true`, with a name nothing binds yet |
 | `param` | `param name: string`, with a name nothing binds yet |
 | `any`, `all`, `filter` | `any x in list: true`, with a variable nothing binds yet and the nearest list in scope |
+| `collect` | `collect x in list: x`, with the same variable and list |
 | A decision constructor | The constructor with its first reason, or its only one, and every payload field without a default set to its type's zero value, leaving out a field whose type has no literal, such as an optional, like `review(reason: service_owner, approvers: [])`; after `reason: `, completion offers the other reasons |
 | An imported policy | The invocation with every param without a default set to its type's zero value |
 | A host function | The call with each argument set to its type's zero value, like `split("", "")` |
@@ -1293,7 +1296,7 @@ The server shows the type of each name declared without one, after the name: a l
 | An input, a field after `.` | The name and its type, with the struct type's or enum's declaration | The declaration in the kind document |
 | A host function | Its signature | The `fn` in the kind document |
 | An enum value or enum | The enum's declaration | The value or enum in the kind document |
-| A let, param, quantifier or filter variable | The name and its type | Its declaration |
+| A let, param, quantifier, filter or collect variable | The name and its type | Its declaration |
 
 A kind linked into a host binary has no kind document, so definition finds nothing for its names.
 

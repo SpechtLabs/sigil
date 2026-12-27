@@ -17,11 +17,12 @@ A complete team policy is in [Per-team policies](/guides/team-policies/#compose-
 | `use <path>`                                                      | after the header    | Imports names from another policy or module. Never adds rules by itself                          |
 | `param <name>: <type> [= <expr>] [, min: <expr>] [, max: <expr>]` | top level           | Typed input set at instantiation. No default means required; bounds limit what a caller may bind |
 | `[pub] let <name> = <expr>`                                       | top level or nested | Named, reusable expression. `pub` lets other documents import it; only at the top level          |
-| `when <expr> { ... }`                                             | top level or nested | Rule block. Body holds nested `when` blocks, decisions, asserts and invocations                  |
+| `when <expr> { ... }`                                             | top level or nested | Rule block. Body holds nested `when` and `match` blocks, decisions, asserts and invocations      |
+| `match <expr> { <pattern> => ... }`                               | top level or nested | Compares one subject with its arms in source order; only the first arm that fits applies         |
 | `assert("<reason>", <expr>)`                                      | top level or nested | Condition that must hold, or evaluation fails with an assertion error                            |
 | `<policy>(<param>: <expr>, ...)`                                  | top level or nested | Invokes an imported policy, adding its rules with its params bound                               |
 
-After the imports, statements come in any order. [Modules](#modules) allow only `use` and `let`. A policy or module can't declare an enum or a type; they come from the kind. Kind files use a different set of statements; see [Kind files](/reference/kind-files/).
+After the imports, statements come in any order, and their order never changes a decision. The arms inside one [`match`](#match) are the exception: they're tried in the order they're written. [Modules](#modules) allow only `use` and `let`. A policy or module can't declare an enum or a type; they come from the kind. Kind files use a different set of statements; see [Kind files](/reference/kind-files/).
 
 ## `policy`
 
@@ -145,11 +146,11 @@ A `let` binds a name to an expression.
 
 - The compiler infers the type from the expression. There's no annotation.
 - The expression can use inputs, params, host functions, other lets and imported lets (`cleared`, or `common.cleared` through a whole-module import).
-- A top-level `let` is visible in the whole document. A `let` inside a `when` body is visible in that body and the blocks nested in it, and nowhere else, not even in the `when`'s own condition. See [Scoped lets](#scoped-lets).
+- A top-level `let` is visible in the whole document. A `let` inside a `when` body or the braced body of a `match` arm is visible in that body and the blocks nested in it, and nowhere else, not even in the `when`'s own condition or the arm's own pattern and guard. See [Scoped lets](#scoped-lets).
 - A `let` is private to its document unless it's declared `pub let`. Only a `pub let` can be imported. See [Exporting lets](#exporting-lets).
 - Lets must form a directed acyclic graph. `let a = b` together with `let b = a` is a compile error, and so is any longer cycle.
 - A let is a name for an expression, not a mutable variable. It can't be reassigned, and binding the same name twice is a compile error.
-- The order of `let` statements doesn't matter; a let may refer to one declared further down. The same holds inside a `when` body.
+- The order of `let` statements doesn't matter; a let may refer to one declared further down. The same holds inside a `when` body and an arm's body.
 
 ```text
 deploy/fresh.sigil:4:37: error: let `fresh` depends on itself
@@ -172,7 +173,7 @@ when active {
 A `let` inside a body names a sub-expression that several nested blocks share, without making it visible to the rest of the document.
 
 - It can read everything its body can: inputs, params, top-level lets, imports, and the lets of every enclosing body.
-- It can't shadow anything. Its name can't be taken by an input, host function, decision, param, import or any other `let` in the document, including a `let` in an unrelated `when` body.
+- It can't shadow anything. Its name can't be taken by an input, host function, decision, param, import or any other `let` in the document, including a `let` in an unrelated `when` body or `match` arm.
 - It can't be `pub`.
 - It's only evaluated when its body is reached, so it can rely on the enclosing conditions: in `when len(xs) > 0 { let first = xs[0] ... }`, with `len` a host function the kind declares, the index can't fail. See [Evaluation semantics](/reference/evaluation/#lets).
 
@@ -209,10 +210,116 @@ when cleared {
 A `when` block has a condition and a body in braces.
 
 - The condition must have type `bool`. Anything else is a compile error; there's no truthiness.
-- The body contains nested `when` blocks, [scoped lets](#scoped-lets), [decision constructors](/reference/decisions/), [asserts](#assert) and [policy invocations](#policy-invocation), and nothing else. There's no `param`, no `use` and no bare expression inside a body.
-- There's no `else`. Write `when not x { ... }` instead.
+- The body contains nested `when` and [`match`](#match) blocks, [scoped lets](#scoped-lets), [decision constructors](/reference/decisions/), [asserts](#assert) and [policy invocations](#policy-invocation), and nothing else. There's no `param`, no `use` and no bare expression inside a body.
+- There's no `else`. Write `when not x { ... }` instead, or a [`match`](#match) when the first of several cases that fits should be the only one that applies.
 - A nested `when` fires only if every enclosing condition holds: nesting is a conjunction. See [Evaluation semantics](/reference/evaluation/).
 - A body may contain more than one decision constructor. Each one that's reached becomes its own candidate.
+
+## `match`
+
+```sigil
+match service.tier {
+  critical if "release_manager" in actor.roles => approve(reason: release_manager)
+  critical => review(reason: service_owner, approvers: ["release-managers"])
+  in tiers => {
+    let owners = filter o in service.owners: o != actor.name
+    review(reason: service_owner, approvers: owners)
+  }
+  _ => deny(reason: not_eligible)
+}
+```
+
+A `match` compares one subject with the patterns of its arms, in the order they're written, and only the first arm that fits applies.
+
+- The subject is one expression of any type. It ends at the `{`, as a `when` condition does.
+- An arm fits when its pattern fits the subject and its guard, if it has one, holds.
+- The arms are tried from the first to the last. The body of the first arm that fits applies, and no later arm is tried, even one that would fit too.
+- When no arm fits, the match does nothing. That isn't an error; write a `_` arm to cover every other subject.
+- A match needs at least one arm.
+- A match is a statement at the top level, inside a `when` body and inside the braced body of another arm. Like a nested `when`, it only applies while every enclosing condition holds.
+- A module can't contain a match.
+
+For a critical service, the first arm above applies for a release manager and the second for everyone else. A `standard` service falls through to `in tiers`, with `tiers` the param from [`param`](#param).
+
+### Arm order
+
+A match is the one place in Sigil where source order decides: swapping two arms can change which one applies.
+
+- The order only matters inside one match. Two `match` blocks, a `match` and a `when`, the statements around them and the files of a bundle still don't depend on their order.
+- A match doesn't end the evaluation. The decision its arm constructs is a candidate like any other, and the kind's `precedence` ranks it against the candidates of every other rule.
+- An arm after a `_` without a guard can never fit, which is a compile error. No other overlap is checked: two arms with the same pattern compile, and the second never applies.
+- Nothing checks that the arms cover every subject, not even for an enum.
+
+```text
+deploy/production.sigil:5:3: error: this arm can never fit
+  |
+5 |   "staging" => approve(reason: release_manager)
+  |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: the arm `_` on line 4 fits every subject; move this arm above it or remove it
+```
+
+Why a policy language without rule order has this: [Why `match` is ordered](/understanding/order-independence/#why-match-is-ordered).
+
+### Patterns
+
+| Pattern                 | Fits when                                           | Examples                                               |
+| ----------------------- | --------------------------------------------------- | ------------------------------------------------------ |
+| `_`                     | Always                                              | `_`                                                    |
+| A value                 | The subject equals it, as with `==`                 | `critical`, `"payments-api"`, `min_soak + 1h`          |
+| An operator and a value | The operator holds for the subject and the value     | `like "payments-*"`, `in tiers`, `< 24h`, `has "team"` |
+
+```sigil
+match release.soak {
+  < 1h => deny(reason: soak_too_short)
+  < 24h if not release.hotfix => review(reason: service_owner, approvers: service.owners)
+  _ => approve(reason: release_manager)
+}
+
+match service.name {
+  like "payments-*" => approve(reason: payments_sre, bake: 15m)
+  matches `^internal-[a-z]+$` => approve(reason: release_manager)
+  not in ["legacy-billing", "legacy-ledger"] => review(reason: service_owner, approvers: service.owners)
+}
+```
+
+- The operator is any one comparison, membership or matching operator: `==`, `!=`, `<`, `<=`, `>`, `>=`, `in`, `not in`, `all in`, `any in`, `one in`, `exclusive in`, `has`, `like` or `matches`. The subject is always its left operand.
+- A pattern is checked as the comparison it stands for, so every rule on [Expressions](/reference/expressions/) applies: `< 24h` needs a `duration` subject, the value after `like` or `matches` is a string literal, and a bare enum value takes its enum from the subject.
+- A pattern without an operator needs a subject that `==` applies to. A list, map or struct subject takes patterns with an operator, such as `has "team"` or `any in admins`, and `_`.
+- A pattern's value is one operand at the level of `??`: a literal, a name, a field, a call, arithmetic. It can read inputs, params and lets; it doesn't have to be a constant.
+- A pattern is never a condition. `"staging" or "dev" => ...` is a parse error; write `in ["staging", "dev"]`, or put the further condition in a guard.
+- `_` is the wildcard only when it's the whole pattern. Everywhere else `_` is an ordinary identifier, so `== _` compares the subject with a `let` named `_`.
+
+```text
+deploy/production.sigil:4:13: error: a pattern can't continue with `or`
+  |
+4 |   "staging" or "dev" => approve(reason: release_manager)
+  |             ^^
+  = help: a pattern is one value, or one operator and its operand; put a further condition after `if`, like `"prod" if actor.on_call => ...`
+```
+
+### Guards
+
+`pattern if condition` narrows an arm: the arm fits only when the pattern fits and the condition holds.
+
+- The condition has type `bool` and reads what a `when` condition reads.
+- It's only evaluated when the pattern fits.
+- When the guard is false, the arm doesn't fit, and the next arm is tried.
+- `_ if condition` fits on the condition alone, whatever the subject.
+
+### Arm bodies
+
+After `=>` comes one decision constructor, one policy invocation, one `assert`, or a body in braces.
+
+- A braced body holds what a `when` body holds: nested `when` and `match` blocks, [scoped lets](#scoped-lets), decision constructors, asserts and invocations.
+- Without braces, the body is exactly one constructor, invocation or assert. A `when`, a `match` or a `let` after `=>` needs the braces.
+- A `let` in a braced body is a scoped let of that arm. It isn't visible in the arm's pattern or guard, or in any other arm.
+- An empty body, `{}`, is allowed. Its arm does nothing and still keeps the later arms from being tried.
+- Nothing separates the arms. An arm ends where its body ends, and `sigil fmt` writes one arm per line.
+- An invocation in an arm is conditional, like one inside `when`: it doesn't satisfy a [required policy](/reference/evaluation/#required-policies), and the [`gated-assert`](/reference/lints/#gated-assert) and [`gated-deny`](/reference/lints/#gated-deny) lints report it.
+
+[`sigil explain`](/reference/cli/#sigil-explain) and the trace show an arm as a condition that names the subject and the arm, `match service.tier { in [standard, internal] }`. The line means that this arm applied, which includes that no arm above it fit.
+
+How a match is evaluated, and what a runtime error in a pattern does: [Match](/reference/evaluation/#match).
 
 ## `assert`
 
@@ -231,7 +338,7 @@ An assert states something that must be true whenever it's reached. If its condi
 - The condition must have type `bool`. It can read inputs, params, lets and imported lets, and, unlike any other expression, [`outcome`](/reference/expressions/#decision-values-and-outcome), the decisions evaluation produced, with their payloads through [`outcome.<decision>`](/reference/expressions/#candidates).
 - The reason comes first, as in a [decision constructor](/reference/decisions/). It's a string literal, not a name the kind declares. Dynamic text isn't allowed.
 - `assert(cond, "reason")` is a parse error that says so.
-- An assert may appear at the top level or inside a `when` body. Inside a body it's only checked when every enclosing condition holds. An assert in an invoked policy gets the invocation's enclosing conditions too.
+- An assert may appear at the top level, inside a `when` body or in a `match` arm. Inside a body it's only checked when every enclosing condition holds, and in an arm only when that arm applies. An assert in an invoked policy gets the invocation's enclosing conditions too.
 - An assert never produces a candidate and never changes the outcome. It can only fail the evaluation.
 
 An assert that reads `outcome` is checked after the rules, every other assert before them; see [Assertions](/reference/evaluation/#assertions). `exclusive in` over `outcome` keeps two decisions of a [collecting kind](/reference/kind-files/#collecting-kinds) from being granted together. The two phases, and what the host gets back when one fails, are on [Evaluation semantics](/reference/evaluation/#assertions).
@@ -251,9 +358,9 @@ when service.labels["compliance"] == "pci" {
 }
 ```
 
-An imported policy is invoked like a decision constructor. A decision constructor produces one candidate; an invocation produces the invoked policy's whole candidate set, with its params bound to the arguments. Both can go at the top level or inside a `when` body.
+An imported policy is invoked like a decision constructor. A decision constructor produces one candidate; an invocation produces the invoked policy's whole candidate set, with its params bound to the arguments. Both can go at the top level, inside a `when` body or in a `match` arm.
 
-- An invocation inside `when` blocks adds the enclosing conditions to every rule of the invoked policy. The `production(...)` call above behaves exactly as if `deploy.production`'s rules were pasted inside the block. See [Evaluation semantics](/reference/evaluation/#invocation).
+- An invocation inside `when` blocks or `match` arms adds the enclosing conditions to every rule of the invoked policy. The `production(...)` call above behaves exactly as if `deploy.production`'s rules were pasted inside the block. See [Evaluation semantics](/reference/evaluation/#invocation).
 - Arguments are named-only, like decision payloads, and a trailing comma is allowed. An enum value takes its type from the param: `production(tiers: [standard])`.
 - Every param without a default must be bound, and each value must have the param's type. An unknown name, a type mismatch, or a required param left unbound is a compile error.
 - Params with defaults can be left out. The parentheses are still required: `baseline()` invokes a policy (hypothetical here) whose params all have defaults.
@@ -262,7 +369,7 @@ An imported policy is invoked like a decision constructor. A decision constructo
 - A policy can be invoked more than once with different arguments. Each call is a separate instantiation with its own params.
 - Invoking a policy twice with identical arguments is legal; the [`duplicate-invocation`](/reference/lints/) lint warns about it.
 - The invocation graph must be acyclic. A policy that invokes itself, directly or through others, is a compile error.
-- A host can require that certain policies are invoked unconditionally, so a `when` can't switch their denies off. See [Required policies](/reference/evaluation/#required-policies).
+- A host can require that certain policies are invoked unconditionally, so a `when` or a `match` arm can't switch their denies off. See [Required policies](/reference/evaluation/#required-policies).
 
 Why: [Composition without templating](/understanding/composition/).
 
@@ -284,7 +391,7 @@ pub let eligible = "deployer" in actor.roles
 A module is a document of shared, typed matchers. It has no rules and no params, so importing from it can never change a decision by itself.
 
 - The header names the kind and pins a kind version the same way a policy's does. The `let`s read inputs and type-check against them.
-- A module may contain `use` and `let` statements only. `param`, `when`, `assert`, decision constructors and invocations are compile errors.
+- A module may contain `use` and `let` statements only. `param`, `when`, `match`, `assert`, decision constructors and invocations are compile errors.
 - A module may `use` other modules.
 - Only `pub let`s are exported. A module's other lets are private helpers for its own `pub let`s.
 - A host can't load or evaluate a module. `Load` on a module's name fails with `deploy.common is a module, not a policy`.
@@ -302,14 +409,14 @@ deploy/common.sigil:3:1: error: a module can't contain `param`
 Each policy and module has one flat top-level namespace containing:
 
 - the kind's inputs, host functions and decisions, its enums' names and every value of its enums,
-- the document's own params and lets, including the lets inside `when` bodies,
+- the document's own params and lets, including the lets inside `when` bodies and `match` arms,
 - every name bound by a `use`.
 
 | Case                                                                                                                   | Result                                                                                                                                                                    |
 | ---------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Two of these names collide                                                                                             | Compile error. Nothing shadows anything                                                                                                                                   |
 | A `param` named `release` in a kind that declares `input release`                                                      | Compile error                                                                                                                                                             |
-| A quantifier or filter variable named `approvers` in a policy with a param of that name                                | Compile error                                                                                                                                                             |
+| A quantifier, filter or collect variable named `approvers` in a policy with a param of that name                       | Compile error                                                                                                                                                             |
 | A `let` called `deny` in a kind that declares `decision deny`                                                          | Compile error. Decision names are in the namespace, because a bare decision name is a [value](/reference/types/#decision) in `assert` conditions                          |
 | A `let`, param or quantifier variable named `critical` in a kind whose `enum Tier` declares `critical`                 | Compile error                                                                                                                                                             |
 | A `let`, param or quantifier variable named `Tier` in a kind that declares `enum Tier`                                 | Compile error                                                                                                                                                             |

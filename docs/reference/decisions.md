@@ -23,7 +23,7 @@ A constructor builds a value. Nothing runs, nothing returns early, and later rul
 
 Constructors may only appear:
 
-- directly inside a `when` body, as a statement, and
+- directly inside a `when` body or as the body of a [`match`](/reference/policy-files/#match) arm, as a statement, and
 - in the kind's [`default`](#the-default-decision) and [`conflict`](#the-conflict-outcome) declarations.
 
 | Rule                                                                         | Otherwise                           |

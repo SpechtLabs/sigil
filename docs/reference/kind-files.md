@@ -150,6 +150,7 @@ Declares a struct type with named, typed fields.
 - A field's type may be any [type](/reference/types/) except `decision`, including another struct type and an optional `?T`.
 - A type's name can't be a built-in type name such as `string` or `list`.
 - Types may refer to each other in any order.
+- A policy reads a struct's fields with `.field` and builds a value of the type by naming them, `Service(name: "payments-api", ...)`; see [Struct values](/reference/expressions/#struct-values). A field of an optional type is the only kind a policy may leave out.
 - Struct types must not be recursive, directly or through other types. `NewKind` and the kind loader reject a recursive type, naming the cycle.
 
 ```text

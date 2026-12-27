@@ -9,6 +9,8 @@ In most YAML rule engines, the first matching rule wins. That sounds simple unti
 
 Sigil removes that failure mode. Every `when` block gets evaluated, independently and in no particular order, and the highest-precedence decision among all that fire wins. Moving a rule up or down in a file never changes the outcome.
 
+One construct is ordered on purpose: the arms inside a single `match` block are tried top to bottom. That's the only place in the language where source order decides, and [Why `match` is ordered](#why-match-is-ordered) explains what it's for and how far it reaches.
+
 ## How a result gets picked
 
 ```mermaid
@@ -70,6 +72,56 @@ when not eligible {
 
 It costs one line. In exchange, each block states its full condition, a reviewer can read any block in isolation, and a diff that changes `eligible` visibly affects both.
 
+## Why `match` is ordered
+
+Writing the negation out works for two cases. It stops working for a list of cases over one value, where a specific case has to come before a general one. Take three cases over a service's name, written as independent rules:
+
+```sigil
+when service.name == "payments-ledger" {
+  review(reason: service_owner, approvers: ["payments-leads"])
+}
+
+when service.name like "payments-*" and service.name != "payments-ledger" {
+  approve(reason: payments_sre, bake: 15m)
+}
+
+when not service.name like "payments-*" {
+  deny(reason: not_eligible)
+}
+```
+
+Every rule has to exclude the cases before it, by hand.
+With ten cases the last rule negates nine conditions, and adding a case means editing every rule after it.
+A negation that's slightly wrong leaves a gap or an overlap that only shows for some inputs.
+Precedence doesn't help either, because the cases often construct the same decision.
+
+A `match` writes the list once:
+
+```sigil
+match service.name {
+  "payments-ledger" => review(reason: service_owner, approvers: ["payments-leads"])
+  like "payments-*" => approve(reason: payments_sre, bake: 15m)
+  _ => deny(reason: not_eligible)
+}
+```
+
+The arms are tried top to bottom, and only the first one that fits applies.
+That is first-match, the thing this page argues against, so its reach is kept small:
+
+- **Order decides inside one `match` block and nowhere else.** The failure this page opens with needs a long file and two teams who don't see each other's rules. The arms of a match sit in one block over one subject, and a change to their order is a diff inside that block.
+- **A match can't reach outside itself.** It doesn't stop any other rule. What its arm constructs is a candidate, and the kind's precedence ranks it against every other candidate. A guardrail's deny still beats an approve from a match, wherever the two are written.
+- **Everything around a match stays unordered.** Two `match` blocks, a `match` and a `when`, invocations and files don't depend on their order. Moving a whole match changes nothing.
+- **The trace names the arm.** A candidate from a match carries the condition `match service.name { like "payments-*" }`, so the answer to "why this one" is still in the trace.
+- **The one overlap the compiler can see is an error.** An arm after a `_` without a guard can never fit, and the checker rejects it.
+
+A match has the cost `else` has.
+An arm's meaning depends on the arms above it, the `_` arm is an `else` in everything but name, and moving an arm can change a decision.
+The trace also stops at the arm that applied: it doesn't say which later arms would have fit.
+Sigil accepts that for a list of cases over one value, because the list written as negations is harder to get right than the list written in order.
+For two cases, `when x` and `when not x` are still the clearer form.
+
+The rules are under [`match`](/reference/policy-files/#match), and how it's evaluated under [Match](/reference/evaluation/#match).
+
 ## What the trace buys you
 
 Because every block runs, the evaluator can report every candidate, not just the winner. The trace lists each candidate with its policy, reason and source position (the whole call chain, for a rule reached through invocations), and for every candidate of the winning decision it records which conditions held. If two branches produce the same decision and reason, both show up with their own conditions. When someone asks "why was this denied and not approved", the answer is in the trace: the approve fired too, and deny outranked it.
@@ -86,7 +138,7 @@ Take the canonical example, a critical service deployed by someone who is a rele
 
 ## What you give up
 
-Order independence isn't free. You can't write "try the specific rule, fall back to the general one" as two rules in sequence; you have to make the general rule's condition exclude the specific case, or rely on the fact that the specific rule's decision has higher precedence. For authors used to first-match engines that's extra writing. What it buys is that nobody has to debug why moving a rule changed a result, because moving a rule can't.
+Order independence isn't free. You can't write "try the specific rule, fall back to the general one" as two rules in sequence; you have to make the general rule's condition exclude the specific case, or rely on the fact that the specific rule's decision has higher precedence. For authors used to first-match engines that's extra writing. When the cases are all about one value, a [`match`](#why-match-is-ordered) writes them in order inside one block; across rules, policies and files there's no such form, on purpose. What it buys is that nobody has to debug why moving a rule changed a result, because moving a rule can't.
 
 ## Related
 
