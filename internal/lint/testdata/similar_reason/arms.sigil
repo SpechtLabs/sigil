@@ -1,0 +1,10 @@
+// A reason in a match arm is compared like one in a rule.
+policy arms: Routing@1
+
+match model {
+  "sol" => route(reason: pined, target: "bedrock")
+  like "luna-*" => route(reason: quota_left, target: "eu")
+  _ => {
+    route(reason: quota_lefts, target: "azure")
+  }
+}

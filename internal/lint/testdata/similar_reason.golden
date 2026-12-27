@@ -1,3 +1,17 @@
+warn similar-reason (arms)
+arms.sigil:5:26: warning: reason pined is one edit away from pinned, which route declares [similar-reason]
+  |
+5 |   "sol" => route(reason: pined, target: "bedrock")
+  |                          ^^^^^
+  = help: did you mean `pinned`? route takes any reason, so a misspelled one compiles as a reason of its own, which ranks below every reason route declares
+
+warn similar-reason (arms)
+arms.sigil:8:19: warning: reason quota_lefts is one edit away from quota_left, a reason of route on line 6 [similar-reason]
+  |
+8 |     route(reason: quota_lefts, target: "azure")
+  |                   ^^^^^^^^^^^
+  = help: did you mean `quota_left`? route takes any reason, so a misspelled one compiles as a reason of its own
+
 warn similar-reason (routes)
 routes.sigil:6:17: warning: reason pined is one edit away from pinned, which route declares [similar-reason]
   |

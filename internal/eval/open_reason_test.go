@@ -66,6 +66,18 @@ func TestOpenReasons(t *testing.T) {
 			want: "deny frozen 3:13 [true] *", winner: "deny frozen", payload: map[string]any{}, failed: "never_frozen",
 		},
 		{
+			name: "a match arm gives a reason the policy declares", src: "policy p: Test@1\nmatch environment {\n  \"production\" => deny(reason: frozen)\n  _ => deny(reason: audit)\n}",
+			want: "deny frozen 3:19 [match environment { \"production\" }] *", winner: "deny frozen", payload: map[string]any{},
+		},
+		{
+			name: "a declared reason outranks the one an arm gives", src: "policy p: Test@1\nmatch environment {\n  \"production\" => deny(reason: frozen)\n}\nwhen true { deny(reason: no_rule_matched) }",
+			want: "deny no_rule_matched 5:13 [true] *\ndeny frozen 3:19 [match environment { \"production\" }]", winner: "deny no_rule_matched", payload: map[string]any{},
+		},
+		{
+			name: "an assert reads the reason an arm gave", src: "policy p: Test@1\nassert(\"only_frozen\", deny.frozen in outcome and deny.audit not in outcome)\nmatch environment {\n  \"production\" => deny(reason: frozen)\n  _ => deny(reason: audit)\n}",
+			want: "deny frozen 4:19 [match environment { \"production\" }] *", winner: "deny frozen", payload: map[string]any{},
+		},
+		{
 			name: "a collecting kind lists the policy's own reasons after the ranked ones", collect: true,
 			src:  "policy p: Test@1\nwhen true {\n  review(reason: owner, approvers: [])\n  deny(reason: frozen)\n  deny(reason: a)\n  deny(reason: audit)\n}",
 			want: "deny a 5:3 [true] *\ndeny frozen 4:3 [true] *\ndeny audit 6:3 [true] *\nreview owner 3:3 [true] *", winner: "none",

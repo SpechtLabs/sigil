@@ -135,6 +135,8 @@ func TestRoots(t *testing.T) {
 		{name: "a required policy a root invokes", files: fstest.MapFS{"p.sigil": {Data: []byte(library)}}, require: []string{"guard"}, roots: []string{"gated", "good"}},
 		{name: "a required policy only invoked under a when", files: fstest.MapFS{"p.sigil": {Data: []byte(strings.Replace(library, "guard()\n\nwhen name != \"\" {", "when name != \"\" {", 1))}}, require: []string{"guard"}, roots: []string{"gated", "good"},
 			want: []string{"guard must be invoked unconditionally"}},
+		{name: "a required policy only invoked in a match arm", files: fstest.MapFS{"p.sigil": {Data: []byte(strings.Replace(strings.Replace(library, "guard()\n\nwhen name != \"\" {", "when name != \"\" {", 1), "when name == \"x\" {\n  guard()\n}", "match name {\n  \"x\" => guard()\n  _ => {}\n}", 1))}}, require: []string{"guard"}, roots: []string{"gated", "good"},
+			want: []string{"guard must be invoked unconditionally"}},
 		{name: "a required policy no root invokes", files: with(nil), require: []string{"audit"}, roots: []string{"good", "guard"}, want: []string{"no root of K invokes audit"}},
 		{name: "a policy of the kind doesn't check", files: with(map[string]string{"k/broken.sigil": "policy broken: K@1\n\nwhen nam == \"\" {\n  allow(reason: ok)\n}\n"}), roots: []string{"broken", "good", "guard"},
 			want: []string{"unknown name `nam`"}},
