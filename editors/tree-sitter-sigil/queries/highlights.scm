@@ -80,8 +80,13 @@
 (payload_field
   name: (identifier) @variable.member)
 
+; One pattern per capture: a pattern that captured the name and a value
+; would match once per value, and a highlighter that drops a match whose
+; first node it has already coloured would lose the value with it.
 (reason_field
-  name: (identifier) @variable.member
+  name: (identifier) @variable.member)
+
+(reason_field
   value: (identifier) @constant)
 
 ; `any` opens a reason list to the reasons policies declare.

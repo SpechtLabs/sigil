@@ -246,6 +246,9 @@ function patterns(stream: StringStream, state: State, top: Region | undefined): 
       }
       return undefined;
     case "reason":
+      // any opens the list to the reasons policies declare.
+      if (stream.match(/^any\b/)) return "sgKeyword";
+    // falls through
     case "enum":
       if (comment(stream)) return "comment";
       if (stream.eat("|")) return "sgPunctuation";
