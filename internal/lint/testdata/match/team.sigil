@@ -1,0 +1,48 @@
+policy team.main: DeployApproval@1
+
+use deploy.guardrails
+use deploy.production
+
+param min_soak: duration = 4h
+
+// Read by a subject only.
+let env = environment
+// Read by a pattern only.
+let prod = "production"
+// Read by a guard only.
+let hot = release.hotfix
+// Read by a struct value's field and by a collect's range.
+let teams = actor.teams
+let leads = collect t in teams: Actor(name: t, teams: teams, roles: [], regions: [])
+// Read by a constructor in a nested arm.
+let roles = ["sre"]
+// Never read: only a field of a struct value is named like it.
+let regions = ["eu"]
+
+match env {
+  // Gated by its arm: both lints.
+  prod => guardrails()
+  "staging" if hot => {
+    // Scoped to the arm and never read.
+    let unused_in_arm = actor.name
+    let used_in_arm = collect l in leads: l.name
+    review(reason: service_owner, approvers: used_in_arm)
+  }
+  // The same call in two arms of one match: only one of them applies.
+  "dev" => production(approvers: ["a"])
+  "test" => production(approvers: ["a"])
+  _ => {
+    match release.soak {
+      >= min_soak => production(approvers: ["a"])
+      _ => review(reason: service_owner, approvers: roles)
+    }
+  }
+}
+
+// The same call as in an arm above, which may have applied.
+production(approvers: ["a"])
+
+match environment {
+  // In another match: both may apply.
+  "dev" => production(approvers: ["a"])
+}

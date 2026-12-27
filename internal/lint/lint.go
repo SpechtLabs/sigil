@@ -12,11 +12,12 @@
 //     to an input, host function, decision, enum or enum value.
 //   - unused-let: a private let is never read.
 //   - gated-assert: a policy holding asserts, directly or through its own
-//     invocations, is invoked under `when` and the host doesn't require it.
+//     invocations, is invoked under `when` or in a match arm and the host
+//     doesn't require it.
 //   - gated-deny: the same for a policy holding constructors of the
 //     decision a `collect one` kind ranks highest.
 //   - duplicate-invocation: a policy is invoked twice with the same
-//     arguments, in any order.
+//     arguments, in any order, other than in two arms of one match.
 //   - qualified-imports: a selective import is used. Off by default.
 //   - path-matches-name: a document's name doesn't match its file's path.
 //     Off by default.
@@ -28,6 +29,7 @@ package lint
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"sort"
 	"strings"
@@ -64,9 +66,9 @@ var All = []Lint{
 	{Name: UnusedImport, Default: Warn, Summary: "A `use` binds a name nothing reads or invokes."},
 	{Name: ShadowedKindName, Default: Warn, Summary: "A document keeps a name the kind has since given to an input, host function, decision, enum or enum value."},
 	{Name: UnusedLet, Default: Warn, Summary: "A private let is never read."},
-	{Name: GatedAssert, Default: Warn, Summary: "A policy holding asserts, directly or through its own invocations, is invoked under `when` and isn't required."},
-	{Name: GatedDeny, Default: Warn, Summary: "A policy holding constructors of the decision a `collect one` kind ranks highest is invoked under `when` and isn't required."},
-	{Name: DuplicateInvocation, Default: Warn, Summary: "A policy is invoked twice with the same arguments, in any order."},
+	{Name: GatedAssert, Default: Warn, Summary: "A policy holding asserts, directly or through its own invocations, is invoked under `when` or in a match arm and isn't required."},
+	{Name: GatedDeny, Default: Warn, Summary: "A policy holding constructors of the decision a `collect one` kind ranks highest is invoked under `when` or in a match arm and isn't required."},
+	{Name: DuplicateInvocation, Default: Warn, Summary: "A policy is invoked twice with the same arguments, in any order, other than in two arms of one match."},
 	{Name: QualifiedImports, Default: Off, Summary: "A selective import is used."},
 	{Name: PathMatchesName, Default: Off, Summary: "A document's name doesn't match its file's path."},
 }
@@ -329,19 +331,25 @@ func (l *linter) shadows(d *bundle.Document) {
 // invocations reports gated invocations of policies with asserts or
 // denies, and invocations that repeat an earlier one exactly.
 func (l *linter) invocations(d *bundle.Document, stmts []ast.Stmt) {
-	l.invocationsIn(d, stmts, false, map[string]*ast.CallStmt{})
+	l.invocationsIn(d, stmts, "", map[string]*ast.CallStmt{})
 }
 
-// invocationsIn checks the invocations among stmts; gated is set inside
-// a `when`, and seen holds the document's invocations so far by callee
-// and arguments.
-func (l *linter) invocationsIn(d *bundle.Document, stmts []ast.Stmt, gated bool, seen map[string]*ast.CallStmt) {
+// Where a gated invocation stands, as a finding says it.
+const (
+	underWhen = "under `when`"
+	inArm     = "in a match arm"
+)
+
+// invocationsIn checks the invocations among stmts; gate says what gates
+// them, a `when` or a match arm, and is empty at the top level. seen
+// holds the document's invocations so far by callee and arguments.
+func (l *linter) invocationsIn(d *bundle.Document, stmts []ast.Stmt, gate string, seen map[string]*ast.CallStmt) {
 	for _, s := range stmts {
 		switch s := s.(type) {
 		case *ast.WhenStmt:
-			l.invocationsIn(d, s.Body, true, seen)
+			l.invocationsIn(d, s.Body, underWhen, seen)
 		case *ast.MatchStmt:
-			l.invocationsIn(d, ast.Nested(s), true, seen)
+			l.armInvocations(d, s, seen)
 		case *ast.CallStmt:
 			target, ok := d.Info.Invocations[s]
 			if !ok {
@@ -355,25 +363,50 @@ func (l *linter) invocationsIn(d *bundle.Document, stmts []ast.Stmt, gated bool,
 			} else {
 				seen[key] = s
 			}
-			if gated && !slices.Contains(l.o.Required, target) {
-				l.gated(d, s, target)
+			if gate != "" && !slices.Contains(l.o.Required, target) {
+				l.gated(d, s, target, gate)
 			}
 		}
 	}
 }
 
+// armInvocations checks the invocations in the arms of a match. Only one
+// arm applies, so an invocation doesn't repeat one in another arm of the
+// same match; each arm is compared with what came before the match, and
+// what the arms invoke counts as seen after it.
+func (l *linter) armInvocations(d *bundle.Document, s *ast.MatchStmt, seen map[string]*ast.CallStmt) {
+	added := map[string]*ast.CallStmt{}
+	for _, arm := range s.Arms {
+		local := maps.Clone(seen)
+		l.invocationsIn(d, arm.Body, inArm, local)
+		for key, call := range local {
+			if _, before := seen[key]; before {
+				continue
+			}
+			if first, ok := added[key]; !ok || call.Pos().Offset < first.Pos().Offset {
+				added[key] = call
+			}
+		}
+	}
+	maps.Copy(seen, added)
+}
+
 // gated reports a gated invocation of a policy that holds asserts or
-// denies.
-func (l *linter) gated(d *bundle.Document, s *ast.CallStmt, target string) {
+// denies. gate says what gates it.
+func (l *linter) gated(d *bundle.Document, s *ast.CallStmt, target, gate string) {
+	while := "while the condition holds"
+	if gate == inArm {
+		while = "when that arm applies"
+	}
 	c := l.contents(target)
 	if c.asserts {
-		l.reportf(GatedAssert, d, s, "its asserts only run while the condition holds; invoke it at the top level, or have the host require it",
-			"%s holds asserts and is invoked under `when`", target)
+		l.reportf(GatedAssert, d, s, "its asserts only run "+while+"; invoke it at the top level, or have the host require it",
+			"%s holds asserts and is invoked %s", target, gate)
 	}
 	if c.denies {
 		deny := l.o.Kind.Precedence[0]
-		l.reportf(GatedDeny, d, s, fmt.Sprintf("its %s rules only fire while the condition holds; invoke it at the top level, or have the host require it", deny),
-			"%s holds %s rules and is invoked under `when`", target, deny)
+		l.reportf(GatedDeny, d, s, fmt.Sprintf("its %s rules only fire %s; invoke it at the top level, or have the host require it", deny, while),
+			"%s holds %s rules and is invoked %s", target, deny, gate)
 	}
 }
 

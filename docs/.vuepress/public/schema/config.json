@@ -38,7 +38,7 @@
       ],
       "properties": {
         "duplicate-invocation": {
-          "description": "A policy is invoked twice with the same arguments, in any order. Default warn.",
+          "description": "A policy is invoked twice with the same arguments, in any order, other than in two arms of one match. Default warn.",
           "enum": [
             "off",
             "warn",
@@ -46,7 +46,7 @@
           ]
         },
         "gated-assert": {
-          "description": "A policy holding asserts, directly or through its own invocations, is invoked under `when` and isn't required. Default warn.",
+          "description": "A policy holding asserts, directly or through its own invocations, is invoked under `when` or in a match arm and isn't required. Default warn.",
           "enum": [
             "off",
             "warn",
@@ -54,7 +54,7 @@
           ]
         },
         "gated-deny": {
-          "description": "A policy holding constructors of the decision a `collect one` kind ranks highest is invoked under `when` and isn't required. Default warn.",
+          "description": "A policy holding constructors of the decision a `collect one` kind ranks highest is invoked under `when` or in a match arm and isn't required. Default warn.",
           "enum": [
             "off",
             "warn",
