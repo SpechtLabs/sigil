@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.9.0](https://github.com/SpechtLabs/sigil/compare/v0.8.4...v0.9.0) (2026-12-27)
+
+
+### ⚠ BREAKING CHANGES
+
+* `match` and `if` are keywords. `Load` and `Compile` no longer fail on an error in a document the root does not reach, and a document of another kind in a bundle is no longer an error; call `Bundle.CheckKinds` to catch a misspelled kind.
+
+### Features
+
+* match, struct values, open reasons and bundles of several kinds ([#538](https://github.com/SpechtLabs/sigil/issues/538)) ([0d3710a](https://github.com/SpechtLabs/sigil/commit/0d3710a25cca55e3d9da38498c0f5641059c3a6a))
+
 ## [0.8.4](https://github.com/SpechtLabs/sigil/compare/v0.8.3...v0.8.4) (2026-12-01)
 
 
