@@ -317,18 +317,25 @@ func (pc *policyCompiler) when(s *ast.WhenStmt, conds []*Cond) *block {
 
 // match compiles a match into one block per arm. An arm's block holds
 // when no earlier arm's does and its own pattern and guard do, so at most
-// one of the blocks is entered. A frame keeps each block's result, which
-// means an arm asks the arms before it without evaluating their patterns
-// again, and a pattern that raises fails the arms after it the same way,
-// since nothing can say whether they were reached.
+// one of the blocks is entered. A frame keeps each block's result, and,
+// for every arm but the first, whether the match is still open there,
+// that is, whether no arm before it held. An arm therefore asks one
+// question about the arms before it, however many there are, without
+// evaluating their patterns again, and a pattern that raises fails the
+// arms after it the same way, since nothing can say whether they were
+// reached.
 func (pc *policyCompiler) match(s *ast.MatchStmt, conds []*Cond) []*block {
 	subject := pc.text(s.Subject)
 	blocks := make([]*block, 0, len(s.Arms))
+	var open *block // holds when no arm before the current one did
 	for _, arm := range s.Arms {
 		c := &Cond{Text: "match " + subject + " { " + pc.armText(arm) + " }", Pos: arm.Pos(), End: armEnd(arm)}
 		b := &block{text: c, id: pc.scope.Cond()}
 		if !pc.static {
-			b.cond = armCond(blocks, pc.armTest(arm))
+			if len(blocks) > 0 {
+				open = &block{id: pc.scope.Cond(), cond: stillOpen(open, blocks[len(blocks)-1])}
+			}
+			b.cond = armCond(open, pc.armTest(s.Subject, arm))
 		}
 		b.body = pc.nodes(arm.Body, append(slices.Clip(conds), c))
 		b.summary = summarize(b.body)
@@ -338,22 +345,24 @@ func (pc *policyCompiler) match(s *ast.MatchStmt, conds []*Cond) []*block {
 }
 
 // armTest compiles an arm's own condition: its pattern compared with the
-// subject, and its guard. A wildcard without a guard has none and returns
-// nil.
-func (pc *policyCompiler) armTest(arm *ast.MatchArm) Expr {
+// subject, and its guard. A wildcard compares nothing, and still
+// evaluates the subject, so a subject that raises fails the match
+// whichever arm comes first.
+func (pc *policyCompiler) armTest(subject ast.Expr, arm *ast.MatchArm) Expr {
 	var test, guard Expr
 	if arm.Test != nil {
 		test = pc.expr(arm.Test)
+	} else {
+		value := pc.expr(subject)
+		test = func(f *Frame) Value {
+			value(f)
+			return reflect.ValueOf(true)
+		}
 	}
-	if arm.Guard != nil {
-		guard = pc.expr(arm.Guard)
-	}
-	switch {
-	case test == nil:
-		return guard
-	case guard == nil:
+	if arm.Guard == nil {
 		return test
 	}
+	guard = pc.expr(arm.Guard)
 	return func(f *Frame) Value {
 		if !Bool(test(f)) {
 			return reflect.ValueOf(false)
@@ -362,25 +371,38 @@ func (pc *policyCompiler) armTest(arm *ast.MatchArm) Expr {
 	}
 }
 
-// armCond returns the condition of the arm after earlier: none of those
-// held, and own, when the arm has a condition of its own, does.
-func armCond(earlier []*block, own Expr) Expr {
-	earlier = slices.Clone(earlier)
+// stillOpen returns the condition that a match is open after the arm
+// prev: it was open before prev, which open says and nil means it was,
+// and prev didn't hold.
+func stillOpen(open, prev *block) Expr {
 	return func(f *Frame) Value {
-		for _, b := range earlier {
-			held, err := f.cond(b)
-			if err != nil {
-				panic(err) //nolint:nopanic // a runtime error unwinds to the block's own memo, which keeps it
-			}
-			if held {
-				return reflect.ValueOf(false)
-			}
-		}
-		if own == nil {
-			return reflect.ValueOf(true)
+		return reflect.ValueOf(held(f, open) && !held(f, prev))
+	}
+}
+
+// armCond returns the condition of an arm: the match is still open at
+// it, which open says and nil means it is, and own, the arm's own
+// condition, holds.
+func armCond(open *block, own Expr) Expr {
+	return func(f *Frame) Value {
+		if !held(f, open) {
+			return reflect.ValueOf(false)
 		}
 		return own(f)
 	}
+}
+
+// held reports whether b's condition held in f, raising the runtime
+// error it raised. A nil block holds.
+func held(f *Frame, b *block) bool {
+	if b == nil {
+		return true
+	}
+	ok, err := f.cond(b)
+	if err != nil {
+		panic(err) //nolint:nopanic // a runtime error unwinds to the asking block's own memo, which keeps it
+	}
+	return ok
 }
 
 // armText is an arm's pattern and guard as written, for explain.

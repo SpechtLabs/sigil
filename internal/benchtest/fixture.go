@@ -1,7 +1,7 @@
 // Package benchtest supplies the deterministic workloads the engine's
 // benchmarks share: the Bench@1 kind, an input every rule matches, and
 // policies that grow by rule count, with every rule or only one matching,
-// or compose through imports and invocations.
+// decide in one match, or compose through imports and invocations.
 //
 // `mise run bench -- --baseline <rev>`, which the CI benchmark job runs,
 // copies this package and the current *_bench_test.go files onto the
@@ -105,6 +105,40 @@ func OneMatching(rules int) string {
 		}
 		fmt.Fprintf(&s, "when %s { allow(reason: member, ttl: %dm) }\n", cond, i+1)
 	}
+	return s.String()
+}
+
+// Match returns the source of a policy `main` that is one match over the
+// actor with arms arms, of which the one at index fit, counted from zero,
+// is the first that fits [Value]. The arms before it cycle through the
+// forms of a pattern, a value, `like`, `in`, `matches` and a value with a
+// guard, none of which fits, so each costs a comparison. With fit at arms
+// or beyond no pattern fits, and a last arm, the wildcard, takes the
+// subject. Every arm allows with a ttl of its own; the wildcard denies.
+func Match(arms, fit int) string {
+	var s strings.Builder
+	s.WriteString("policy main: Bench@1\nmatch actor {\n")
+	for i := range arms {
+		switch {
+		case i == fit:
+			s.WriteString(`  "ada"`)
+		case i%5 == 0:
+			fmt.Fprintf(&s, `  "user-%d"`, i)
+		case i%5 == 1:
+			fmt.Fprintf(&s, `  like "svc-%d-*"`, i)
+		case i%5 == 2:
+			fmt.Fprintf(&s, `  in ["bot-%d", "job-%d"]`, i, i)
+		case i%5 == 3:
+			fmt.Fprintf(&s, "  matches `^team-%d-[a-z]+$`", i)
+		default:
+			fmt.Fprintf(&s, `  "admin-%d" if enabled`, i)
+		}
+		fmt.Fprintf(&s, " => allow(reason: member, ttl: %dm)\n", i+1)
+	}
+	if fit >= arms {
+		s.WriteString("  _ => deny(reason: blocked)\n")
+	}
+	s.WriteString("}\n")
 	return s.String()
 }
 

@@ -295,6 +295,32 @@ func TestPolicyEval(t *testing.T) {
 			want: "deny a 3:19 [match environment { \"production\" }] *", winner: "deny a", payload: map[string]any{},
 		},
 		{
+			name: "a subject that raises fails a match that starts with a wildcard",
+			src:  "policy p: Test@1\nmatch actor.roles[9] {\n  _ => deny(reason: a)\n}",
+			err:  "p.sigil:2:7: index 9 out of range for a list of 2",
+		},
+		{
+			name: "a subject that raises fails a guarded wildcard and the arms after it",
+			src:  "policy p: Test@1\nmatch actor.roles[9] {\n  _ if release.hotfix => deny(reason: a)\n  \"x\" => deny(reason: b)\n}",
+			err:  "p.sigil:2:7: index 9 out of range for a list of 2",
+		},
+		{
+			name: "a guard is read only when its pattern fits",
+			src:  "policy p: Test@1\nmatch environment {\n  \"staging\" if actor.roles[9] == \"x\" => deny(reason: a)\n  _ => deny(reason: d)\n}",
+			want: "deny d 4:8 [match environment { _ }] *", winner: "deny d", payload: map[string]any{},
+		},
+		{
+			name: "a guard that raises fails its arm and the arms after it",
+			src:  "policy p: Test@1\nmatch environment {\n  \"production\" if actor.roles[9] == \"x\" => deny(reason: a)\n  _ => deny(reason: d)\n}",
+			err:  "p.sigil:3:19: index 9 out of range for a list of 2",
+		},
+		{
+			name:  "a match in a rule that doesn't hold reads nothing",
+			src:   "policy p: Test@1\nwhen release.hotfix {\n  match actor.roles[9] {\n    _ => deny(reason: a)\n  }\n}",
+			input: func(in Input) Input { in.Release.Hotfix = false; return in },
+			want:  "", winner: "default", payload: map[string]any{},
+		},
+		{
 			name: "an assert under an arm that can't be reached fails with the cause",
 			src:  "policy p: Test@1\nmatch environment {\n  actor.roles[9] => deny(reason: b)\n  _ => assert(\"x\", true)\n}",
 			want: "", winner: "default", payload: map[string]any{}, failed: "x", cause: "p.sigil:3:3: index 9 out of range for a list of 2",
