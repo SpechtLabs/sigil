@@ -341,6 +341,9 @@ func (l *linter) shadows(d *bundle.Document) {
 // invocations reports gated invocations of policies with asserts or
 // denies, and invocations that repeat an earlier one exactly.
 func (l *linter) invocations(d *bundle.Document, stmts []ast.Stmt) {
+	if len(d.Info.Invocations) == 0 {
+		return // most documents invoke nothing, and need no map of what they did
+	}
 	l.invocationsIn(d, stmts, "", map[string]*ast.CallStmt{})
 }
 
