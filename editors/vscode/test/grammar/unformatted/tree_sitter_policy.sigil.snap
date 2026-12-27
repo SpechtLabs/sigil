@@ -407,6 +407,229 @@
 >//                                    ^ keyword.operator
 #^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ source.sigil comment.line.double-slash.sigil
 >
+>let d = collect n in names: Step(upstream: n, until: 80)
+#^^^ source.sigil keyword.other.sigil
+#   ^ source.sigil
+#    ^ source.sigil variable.other.definition.sigil
+#     ^ source.sigil
+#      ^ source.sigil keyword.operator.assignment.sigil
+#       ^ source.sigil
+#        ^^^^^^^ source.sigil keyword.operator.word.sigil
+#               ^^^ source.sigil
+#                  ^^ source.sigil keyword.operator.word.sigil
+#                    ^^^^^^ source.sigil
+#                          ^ source.sigil punctuation.separator.colon.sigil
+#                           ^ source.sigil
+#                            ^^^^ source.sigil entity.name.type.sigil
+#                                ^ source.sigil punctuation.section.parens.begin.sigil
+#                                 ^^^^^^^^ source.sigil variable.other.property.sigil
+#                                         ^ source.sigil punctuation.separator.colon.sigil
+#                                          ^^ source.sigil
+#                                            ^ source.sigil punctuation.separator.comma.sigil
+#                                             ^ source.sigil
+#                                              ^^^^^ source.sigil variable.other.property.sigil
+#                                                   ^ source.sigil punctuation.separator.colon.sigil
+#                                                    ^ source.sigil
+#                                                     ^^ source.sigil constant.numeric.integer.sigil
+#                                                       ^ source.sigil punctuation.section.parens.end.sigil
+>//      ^ keyword.repeat
+#^^^^^^^^^^^^^^^^^^^^^^^^ source.sigil comment.line.double-slash.sigil
+>//              ^ variable.parameter
+#^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ source.sigil comment.line.double-slash.sigil
+>//                ^ keyword.operator
+#^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ source.sigil comment.line.double-slash.sigil
+>//                          ^ type
+#^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ source.sigil comment.line.double-slash.sigil
+>//                               ^ variable.member
+#^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ source.sigil comment.line.double-slash.sigil
+>//                                             ^ variable.member
+#^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ source.sigil comment.line.double-slash.sigil
+>//                                                    ^ number
+#^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ source.sigil comment.line.double-slash.sigil
+>
+>match model.name {
+#^^^^^ source.sigil keyword.control.sigil
+#     ^^^^^^ source.sigil
+#           ^ source.sigil punctuation.accessor.sigil
+#            ^^^^ source.sigil variable.other.property.sigil
+#                ^^^ source.sigil
+>// <- keyword.conditional
+#^^^^^^^^^^^^^^^^^^^^^^^^^ source.sigil comment.line.double-slash.sigil
+>//         ^ punctuation.delimiter
+#^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ source.sigil comment.line.double-slash.sigil
+>//               ^ punctuation.bracket
+#^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ source.sigil comment.line.double-slash.sigil
+>  "claude-opus-latest" if "platform" in user.groups => serve(reason: preview, as: "claude-opus-5-7")
+#^^ source.sigil
+#  ^ source.sigil string.quoted.double.sigil punctuation.definition.string.begin.sigil
+#   ^^^^^^^^^^^^^^^^^^ source.sigil string.quoted.double.sigil
+#                     ^ source.sigil string.quoted.double.sigil punctuation.definition.string.end.sigil
+#                      ^ source.sigil
+#                       ^^ source.sigil keyword.control.sigil
+#                         ^ source.sigil
+#                          ^ source.sigil string.quoted.double.sigil punctuation.definition.string.begin.sigil
+#                           ^^^^^^^^ source.sigil string.quoted.double.sigil
+#                                   ^ source.sigil string.quoted.double.sigil punctuation.definition.string.end.sigil
+#                                    ^ source.sigil
+#                                     ^^ source.sigil keyword.operator.word.sigil
+#                                       ^^^^^ source.sigil
+#                                            ^ source.sigil punctuation.accessor.sigil
+#                                             ^^^^^^ source.sigil variable.other.property.sigil
+#                                                   ^ source.sigil
+#                                                    ^^ source.sigil keyword.operator.arrow.sigil
+#                                                      ^ source.sigil
+#                                                       ^^^^^ source.sigil entity.name.function.sigil
+#                                                            ^ source.sigil punctuation.section.parens.begin.sigil
+#                                                             ^^^^^^ source.sigil variable.parameter.sigil
+#                                                                   ^ source.sigil punctuation.separator.colon.sigil
+#                                                                    ^^^^^^^^ source.sigil
+#                                                                            ^ source.sigil punctuation.separator.comma.sigil
+#                                                                             ^ source.sigil
+#                                                                              ^^ source.sigil variable.parameter.sigil
+#                                                                                ^ source.sigil punctuation.separator.colon.sigil
+#                                                                                 ^ source.sigil
+#                                                                                  ^ source.sigil string.quoted.double.sigil punctuation.definition.string.begin.sigil
+#                                                                                   ^^^^^^^^^^^^^^^ source.sigil string.quoted.double.sigil
+#                                                                                                  ^ source.sigil string.quoted.double.sigil punctuation.definition.string.end.sigil
+#                                                                                                   ^ source.sigil punctuation.section.parens.end.sigil
+>//^ string
+#^^^^^^^^^^ source.sigil comment.line.double-slash.sigil
+>//                     ^ keyword.conditional
+#^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ source.sigil comment.line.double-slash.sigil
+>//                                   ^ keyword.operator
+#^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ source.sigil comment.line.double-slash.sigil
+>//                                                  ^ operator
+#^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ source.sigil comment.line.double-slash.sigil
+>//                                                     ^ constructor
+#^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ source.sigil comment.line.double-slash.sigil
+>//                                                                   ^ constant
+#^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ source.sigil comment.line.double-slash.sigil
+>//                                                                            ^ variable.parameter
+#^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ source.sigil comment.line.double-slash.sigil
+>  like "claude-fable-*" => route(reason: must_not_be_stored, via: ["bedrock-zdr"])
+#^^ source.sigil
+#  ^^^^ source.sigil keyword.operator.word.sigil
+#      ^ source.sigil
+#       ^ source.sigil string.quoted.double.sigil punctuation.definition.string.begin.sigil
+#        ^^^^^^^^^^^^^^ source.sigil string.quoted.double.sigil
+#                      ^ source.sigil string.quoted.double.sigil punctuation.definition.string.end.sigil
+#                       ^ source.sigil
+#                        ^^ source.sigil keyword.operator.arrow.sigil
+#                          ^ source.sigil
+#                           ^^^^^ source.sigil entity.name.function.sigil
+#                                ^ source.sigil punctuation.section.parens.begin.sigil
+#                                 ^^^^^^ source.sigil variable.parameter.sigil
+#                                       ^ source.sigil punctuation.separator.colon.sigil
+#                                        ^^^^^^^^^^^^^^^^^^^ source.sigil
+#                                                           ^ source.sigil punctuation.separator.comma.sigil
+#                                                            ^ source.sigil
+#                                                             ^^^ source.sigil variable.parameter.sigil
+#                                                                ^ source.sigil punctuation.separator.colon.sigil
+#                                                                 ^^ source.sigil
+#                                                                   ^ source.sigil string.quoted.double.sigil punctuation.definition.string.begin.sigil
+#                                                                    ^^^^^^^^^^^ source.sigil string.quoted.double.sigil
+#                                                                               ^ source.sigil string.quoted.double.sigil punctuation.definition.string.end.sigil
+#                                                                                ^ source.sigil
+#                                                                                 ^ source.sigil punctuation.section.parens.end.sigil
+>//^ keyword.operator
+#^^^^^^^^^^^^^^^^^^^^ source.sigil comment.line.double-slash.sigil
+>//     ^ string.special
+#^^^^^^^^^^^^^^^^^^^^^^^ source.sigil comment.line.double-slash.sigil
+>  matches `^gpt-[0-9]+$` => route(reason: fill_quota, via: both)
+#^^ source.sigil
+#  ^^^^^^^ source.sigil keyword.operator.word.sigil
+#         ^ source.sigil
+#          ^ source.sigil string.quoted.raw.sigil punctuation.definition.string.begin.sigil
+#           ^^^^^^^^^^^^ source.sigil string.quoted.raw.sigil
+#                       ^ source.sigil string.quoted.raw.sigil punctuation.definition.string.end.sigil
+#                        ^ source.sigil
+#                         ^^ source.sigil keyword.operator.arrow.sigil
+#                           ^ source.sigil
+#                            ^^^^^ source.sigil entity.name.function.sigil
+#                                 ^ source.sigil punctuation.section.parens.begin.sigil
+#                                  ^^^^^^ source.sigil variable.parameter.sigil
+#                                        ^ source.sigil punctuation.separator.colon.sigil
+#                                         ^^^^^^^^^^^ source.sigil
+#                                                    ^ source.sigil punctuation.separator.comma.sigil
+#                                                     ^ source.sigil
+#                                                      ^^^ source.sigil variable.parameter.sigil
+#                                                         ^ source.sigil punctuation.separator.colon.sigil
+#                                                          ^^^^^ source.sigil
+#                                                               ^ source.sigil punctuation.section.parens.end.sigil
+>//^ keyword.operator
+#^^^^^^^^^^^^^^^^^^^^ source.sigil comment.line.double-slash.sigil
+>//        ^ string.regexp
+#^^^^^^^^^^^^^^^^^^^^^^^^^ source.sigil comment.line.double-slash.sigil
+>  not in known => deny(reason: unknown_model)
+#^^ source.sigil
+#  ^^^ source.sigil keyword.operator.word.sigil
+#     ^ source.sigil
+#      ^^ source.sigil keyword.operator.word.sigil
+#        ^^^^^^^ source.sigil
+#               ^^ source.sigil keyword.operator.arrow.sigil
+#                 ^ source.sigil
+#                  ^^^^ source.sigil entity.name.function.sigil
+#                      ^ source.sigil punctuation.section.parens.begin.sigil
+#                       ^^^^^^ source.sigil variable.parameter.sigil
+#                             ^ source.sigil punctuation.separator.colon.sigil
+#                              ^^^^^^^^^^^^^^ source.sigil
+#                                            ^ source.sigil punctuation.section.parens.end.sigil
+>//^ keyword.operator
+#^^^^^^^^^^^^^^^^^^^^ source.sigil comment.line.double-slash.sigil
+>//    ^ keyword.operator
+#^^^^^^^^^^^^^^^^^^^^^^^^ source.sigil comment.line.double-slash.sigil
+>  any in owners => {
+#^^ source.sigil
+#  ^^^ source.sigil keyword.operator.word.sigil
+#     ^ source.sigil
+#      ^^ source.sigil keyword.operator.word.sigil
+#        ^^^^^^^^ source.sigil
+#                ^^ source.sigil keyword.operator.arrow.sigil
+#                  ^^^ source.sigil
+>//^ keyword.operator
+#^^^^^^^^^^^^^^^^^^^^ source.sigil comment.line.double-slash.sigil
+>//                 ^ punctuation.bracket
+#^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ source.sigil comment.line.double-slash.sigil
+>    assert("has_upstream", both != [])
+#^^^^ source.sigil
+#    ^^^^^^ source.sigil keyword.control.sigil
+#          ^ source.sigil punctuation.section.parens.begin.sigil
+#           ^ source.sigil string.quoted.double.sigil punctuation.definition.string.begin.sigil
+#            ^^^^^^^^^^^^ source.sigil string.quoted.double.sigil
+#                        ^ source.sigil string.quoted.double.sigil punctuation.definition.string.end.sigil
+#                         ^ source.sigil punctuation.separator.comma.sigil
+#                          ^^^^^^ source.sigil
+#                                ^^ source.sigil keyword.operator.sigil
+#                                  ^^^ source.sigil
+#                                     ^ source.sigil punctuation.section.parens.end.sigil
+>//  ^ keyword
+#^^^^^^^^^^^^^ source.sigil comment.line.double-slash.sigil
+>  }
+#^^^^ source.sigil
+>  _ => route(reason: bedrock_first, via: claude)
+#^^ source.sigil
+#  ^ source.sigil constant.language.wildcard.sigil
+#   ^ source.sigil
+#    ^^ source.sigil keyword.operator.arrow.sigil
+#      ^ source.sigil
+#       ^^^^^ source.sigil entity.name.function.sigil
+#            ^ source.sigil punctuation.section.parens.begin.sigil
+#             ^^^^^^ source.sigil variable.parameter.sigil
+#                   ^ source.sigil punctuation.separator.colon.sigil
+#                    ^^^^^^^^^^^^^^ source.sigil
+#                                  ^ source.sigil punctuation.separator.comma.sigil
+#                                   ^ source.sigil
+#                                    ^^^ source.sigil variable.parameter.sigil
+#                                       ^ source.sigil punctuation.separator.colon.sigil
+#                                        ^^^^^^^ source.sigil
+#                                               ^ source.sigil punctuation.section.parens.end.sigil
+>//^ character.special
+#^^^^^^^^^^^^^^^^^^^^^ source.sigil comment.line.double-slash.sigil
+>//  ^ operator
+#^^^^^^^^^^^^^^ source.sigil comment.line.double-slash.sigil
+>}
+#^^ source.sigil
+>
 >assert("approved", outcome != deny.not_eligible)
 #^^^^^^ source.sigil keyword.control.sigil
 #      ^ source.sigil punctuation.section.parens.begin.sigil

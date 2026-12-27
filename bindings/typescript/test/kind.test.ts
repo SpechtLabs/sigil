@@ -4,10 +4,10 @@ import { join } from "node:path";
 
 import { pathToFileURL } from "node:url";
 
-import { type InputOf, Sigil } from "../src/index.js";
+import { anyReason, decision, defineKind, type InputOf, Sigil, t } from "../src/index.js";
 import { SigilWorker } from "../src/worker.js";
 import { DEPLOY_GATES, HAVE_WASM, json, ROOT, sigilFiles, WASM } from "./fixtures.js";
-import { Collecting, Everything, Minimal } from "./kinds/coverage.js";
+import { Block, Collecting, Everything, Minimal, Route, Routing } from "./kinds/coverage.js";
 import { AccessGrant, AlertRouting, Approve, DeployApproval, Deny, Deployer, Reader } from "./kinds/examples.js";
 
 describe("schema() equals the kind files the Go hosts exported", () => {
@@ -35,9 +35,23 @@ describe("schema() equals Go's Kind.Schema for the same kind", () => {
     ["Everything", Everything],
     ["Collecting", Collecting],
     ["Minimal", Minimal],
+    ["Routing", Routing],
   ] as const)("%s", (name, kind) => {
     expect(golden[name]).toBeString();
     expect(kind.schema()).toBe(golden[name] as string);
+  });
+});
+
+describe("schema() of an open decision", () => {
+  test("prints `any` last, wherever anyReason stands among the reasons", () => {
+    const schema = Routing.schema();
+    expect(schema).toContain("decision block {\n  reason: any\n}\n");
+    expect(schema).toContain('decision route {\n  reason: pinned | no_rule_matched | any\n  target: string = "default"\n}\n');
+    expect(schema).toContain("precedence route: pinned > no_rule_matched\n");
+    const first = decision("route", [anyReason, "pinned"]);
+    expect(defineKind("K", { version: 1, inputs: {}, decisions: [first], default: first.reason("pinned") }).schema()).toContain(
+      "decision route {\n  reason: pinned | any\n}\n",
+    );
   });
 });
 
@@ -62,6 +76,7 @@ describe.skipIf(!HAVE_WASM)("kinds with sigil.wasm", () => {
     ["Everything", Everything],
     ["Collecting", Collecting],
     ["Minimal", Minimal],
+    ["Routing", Routing],
   ] as const)("the engine accepts %s's kind file", (_name, kind) => {
     expect(kind.check(sigil)).toEqual([]);
   });
@@ -107,6 +122,70 @@ describe.skipIf(!HAVE_WASM)("kinds with sigil.wasm", () => {
     expect(Reader.matchAll(res).map((m) => m.reason)).toEqual(["team_member"]);
     expect(Deployer.matchAll(res)).toMatchObject([{ reason: "team_member", payload: { ttl: "8h" }, policy: "access.main" }]);
     expect(() => Reader.match(res)).toThrow("matchAll");
+  });
+
+  describe("an open decision", () => {
+    const source = [
+      "policy p: Routing@1",
+      "",
+      'when model == "sol" {',
+      '  route(reason: fill_bedrock_quota, target: "bedrock")',
+      "}",
+      "",
+      "when pinned {",
+      '  route(reason: pinned, target: "azure")',
+      "}",
+      "",
+      'when model == "banned" {',
+      "  block(reason: not_for_this_tenant)",
+      "}",
+      "",
+    ].join("\n");
+    const compile = () => Routing.compile(sigil, [{ path: "p.sigil", source }], { policy: "p" });
+
+    test("a policy declares a reason by using it, and the host reads it as a string", () => {
+      using policy = compile();
+      const res = policy.eval({ model: "sol", pinned: false });
+      expect(res.error).toBeUndefined();
+      expect(res.decision).toBe("route");
+      expect(res.reason).toBe("fill_bedrock_quota");
+      expect(Route.match(res)).toEqual({ target: "bedrock" });
+      expect(Route.openReason("fill_bedrock_quota").is(res)).toBe(true);
+      expect(Route.openReason("fill_azure_quota").is(res)).toBe(false);
+      expect(Route.reason("pinned").is(res)).toBe(false);
+      expect(Route.matchAll(res)).toEqual([{ payload: { target: "bedrock" }, reason: "fill_bedrock_quota", policy: "p", position: "p.sigil:4:3" }]);
+    });
+
+    test("a decision that declares no reason takes the policy's", () => {
+      using policy = compile();
+      const res = policy.eval({ model: "banned", pinned: false });
+      expect(res.error).toBeUndefined();
+      expect(Block.match(res)).toEqual({});
+      expect(Block.openReason("not_for_this_tenant").is(res)).toBe(true);
+      expect(res.reason).toBe("not_for_this_tenant");
+    });
+
+    test("a reason a policy declares ranks below every declared reason", () => {
+      using policy = compile();
+      const res = policy.eval({ model: "sol", pinned: true });
+      expect(res.error).toBeUndefined();
+      expect(Route.reason("pinned").is(res)).toBe(true);
+      expect(Route.match(res)).toEqual({ target: "azure" });
+    });
+
+    test("the default names a declared reason", () => {
+      using policy = compile();
+      const res = policy.eval({ model: "other", pinned: false });
+      expect(Route.reason("no_rule_matched").is(res)).toBe(true);
+      expect(Route.match(res)).toEqual({ target: "default" });
+    });
+
+    test("a closed decision of the same shape still rejects a reason it doesn't declare", () => {
+      const Closed = decision("route", ["pinned", "no_rule_matched"], { target: t.string.default("default") });
+      const K = defineKind("Routing", { version: 1, inputs: { model: t.string, pinned: t.bool }, decisions: [Closed], default: Closed.reason("no_rule_matched") });
+      const diags = sigil.check([K.file(), { path: "p.sigil", source: 'policy p: Routing@1\n\nwhen pinned {\n  route(reason: fill_bedrock_quota, target: "bedrock")\n}\n' }]);
+      expect(diags.map((d) => d.message).join("\n")).toContain("fill_bedrock_quota");
+    });
   });
 
   test("compile in the worker helper reads typed results too", async () => {

@@ -33,6 +33,7 @@ const (
 	kwUse      = "use"
 	kwParam    = "param"
 	kwWhen     = "when"
+	kwMatch    = "match"
 	kwAssert   = "assert"
 	kwDecision = "decision"
 	kwTrue     = "true"
@@ -106,7 +107,13 @@ func (v *view) complete(offset int) ([]item, int, int) {
 	case atReason:
 		items = v.reasonItems(c)
 	case atExpr:
-		items = v.operandItems(c)
+		if items = v.structFieldItems(c); items == nil {
+			items = v.operandItems(c)
+		}
+	case atPattern:
+		items = v.patternItems(c)
+	case atArmNext:
+		items = armNextItems()
 	case atMember:
 		items = v.memberItems(c)
 	case atOperator:
@@ -117,11 +124,14 @@ func (v *view) complete(offset int) ([]item, int, int) {
 			return nil, from, c.end // a number being typed
 		}
 		items = v.operatorItems(c)
+		if c.arrow {
+			items = append(items, arrowItem())
+		}
 	}
 	items = slices.DeleteFunc(items, func(it item) bool { return !strings.HasPrefix(it.label, typed) })
 	slices.SortStableFunc(items, func(a, b item) int { return strings.Compare(a.sortKey(), b.sortKey()) })
 	items = slices.CompactFunc(items, func(a, b item) bool { return a.label == b.label && a.sortKey() == b.sortKey() })
-	if len(items) > 0 && items[0].rank == rankExpected && c.place == atExpr {
+	if len(items) > 0 && items[0].rank == rankExpected && (c.place == atExpr || c.place == atPattern) {
 		items[0].best = true
 	}
 	return items, from, c.end
@@ -196,17 +206,19 @@ func (c *cursor) text(first, last int) []byte {
 }
 
 // statementItems completes the start of a statement: the keywords that
-// can start one there, as snippets, in a `when` body the decisions to
-// construct, and the imported policies to invoke.
+// can start one there, as snippets, in a `when` body or an arm the
+// decisions to construct, and the imported policies to invoke.
 func (v *view) statementItems(c *cursor) []item {
 	var words []string
 	switch {
 	case c.module:
 		words = []string{kwUse, kwLet, kwPubLet}
+	case c.inArm:
+		words = []string{kwAssert} // an arm without braces holds one constructor, invocation or assert
 	case c.inBody:
-		words = []string{kwLet, kwWhen, kwAssert}
+		words = []string{kwLet, kwWhen, kwMatch, kwAssert}
 	default:
-		words = []string{kwUse, kwParam, kwLet, kwPubLet, kwWhen, kwAssert}
+		words = []string{kwUse, kwParam, kwLet, kwPubLet, kwWhen, kwMatch, kwAssert}
 	}
 	past, before := false, false
 	if !c.inBody {
@@ -251,6 +263,8 @@ func (v *view) statementSnippet(word string, c *cursor, env *check.Env) string {
 	switch word {
 	case kwWhen:
 		return "when ${1:true} {\n\t$0\n}"
+	case kwMatch:
+		return "match ${1:" + matchSubject(env) + "} {\n\t${2:_} => {\n\t\t$0\n\t}\n}"
 	case kwAssert:
 		return "assert(\"${1:reason}\", ${2:true})"
 	case kwLet, kwPubLet:
@@ -263,6 +277,25 @@ func (v *view) statementSnippet(word string, c *cursor, env *check.Env) string {
 		}
 	}
 	return ""
+}
+
+// matchSubject is the subject a match's snippet starts with: the first
+// input of the kind that is a string or an enum, which is what a match
+// most often tells apart, or `true` when there's none or no kind.
+func matchSubject(env *check.Env) string {
+	if env == nil {
+		return kwTrue
+	}
+	for _, name := range names(env) {
+		b, _ := env.Lookup(name)
+		if b.Entity != check.Input {
+			continue
+		}
+		if _, enum := b.Type.(*types.Enum); enum || b.Type == types.String {
+			return name
+		}
+	}
+	return kwTrue
 }
 
 // importable returns a document a `use` at the cursor can import whole:
@@ -323,12 +356,18 @@ func (v *view) decisionItem(k *kind.Kind, d *kind.Decision) item {
 // through leaves a constructor that checks. A field whose type has no
 // literal, such as an optional or a struct, is left out rather than left
 // empty, which wouldn't parse. The reason completes after `reason: ` with
-// the others.
+// the others. An open decision's reason is always a placeholder, since
+// the policy may name its own: the first declared reason, or the word
+// `reason` when the decision declares none.
 func constructorSnippet(d *kind.Decision) string {
 	n := 1
-	reason := reasonArg + ": " + d.Reasons[0]
-	if len(d.Reasons) > 1 {
-		reason = reasonArg + ": ${1:" + escapePlaceholder(d.Reasons[0]) + "}"
+	first := reasonArg
+	if len(d.Reasons) > 0 {
+		first = d.Reasons[0]
+	}
+	reason := reasonArg + ": " + first
+	if len(d.Reasons) > 1 || d.Open {
+		reason = reasonArg + ": ${1:" + escapePlaceholder(first) + "}"
 		n++
 	}
 	args := []string{reason}
@@ -438,16 +477,25 @@ func (v *view) usePathItems(c *cursor) []item {
 }
 
 // importables returns the documents the document at the cursor can
-// import: the policies and modules of its kind but itself, only trusted
+// import: the policies and modules of its kind and the modules without
+// one, or only those for a module without a kind, but itself, only trusted
 // ones for a trusted document, and none that imports it, directly or
 // through others, which would make a cycle.
 func (v *view) importables(c *cursor) []*bundle.Document {
+	if c.header < 0 {
+		return nil
+	}
+	self := v.docStarting(c.toks[c.header].Pos.Offset)
+	kindless := c.module && c.kind == ""
 	g := v.groupOf(c.kind)
-	if g == nil || c.header < 0 {
+	if kindless {
+		g = v.anyGroup()
+	}
+	if g == nil {
 		return nil
 	}
 	selfName := ""
-	if self := v.docStarting(c.toks[c.header].Pos.Offset); self != nil {
+	if self != nil {
 		selfName = self.Name
 	}
 	trusted := false
@@ -458,6 +506,9 @@ func (v *view) importables(c *cursor) []*bundle.Document {
 	for _, d := range g.Bundle.All() {
 		if d.Kind || d.Name == selfName || trusted && !d.Trusted || selfName != "" && imports(g.Bundle, d, selfName) {
 			continue
+		}
+		if kindless && !d.Kindless() {
+			continue // a module without a kind imports only its like
 		}
 		out = append(out, d)
 	}
@@ -549,7 +600,7 @@ func (v *view) argItems(c *cursor) []item {
 	case check.DecisionName:
 		d := env.Kind().Decision(c.call)
 		if !slices.Contains(c.args, reasonArg) {
-			out = append(out, item{label: reasonArg, insert: reasonArg + ": ", kind: protocol.CompletionField, detail: reasonArg + ": " + strings.Join(d.Reasons, " | "), rank: rankExpected})
+			out = append(out, item{label: reasonArg, insert: reasonArg + ": ", kind: protocol.CompletionField, detail: reasonArg + ": " + d.ReasonList(), rank: rankExpected})
 		}
 		for _, f := range d.Fields {
 			if slices.Contains(c.args, f.Name) {
@@ -578,7 +629,9 @@ func (v *view) argItems(c *cursor) []item {
 }
 
 // reasonItems completes a constructor's reason: the reasons its decision
-// declares.
+// declares and, for an open decision, the ones the file's own
+// constructors of it already use, so a second rule for the same reason
+// spells it the same way.
 func (v *view) reasonItems(c *cursor) []item {
 	k := v.kindNamed(c.kind)
 	if k == nil {
@@ -592,18 +645,131 @@ func (v *view) reasonItems(c *cursor) []item {
 	for i, r := range d.Reasons {
 		out[i] = item{label: r, kind: protocol.CompletionEnumMember, detail: "reason of " + d.Name, rank: rankExpected}
 	}
+	for _, r := range v.usedReasons(d, c.start) {
+		out = append(out, item{label: r, kind: protocol.CompletionEnumMember, detail: "reason of " + d.Name + ", used in this file", rank: rankName})
+	}
 	return out
+}
+
+// usedReasons lists the reasons the file's constructors give the open
+// decision d that d doesn't declare, sorted. A closed decision has none.
+// The reason that starts at offset typing is the one being typed, which
+// isn't offered back to its author.
+func (v *view) usedReasons(d *kind.Decision, typing int) []string {
+	if !d.Open {
+		return nil
+	}
+	var out []string
+	for _, doc := range v.docs {
+		if doc.Info == nil {
+			continue
+		}
+		for call, r := range doc.Info.Reasons {
+			if call.Name.Name == d.Name && r.Pos().Offset != typing && !d.HasReason(r.Name) && !slices.Contains(out, r.Name) {
+				out = append(out, r.Name)
+			}
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// patternItems completes the start of an arm: the wildcard, the
+// comparison operators that fit the match's subject, and the operands a
+// pattern without an operator compares the subject with, those of the
+// subject's type first. A quantifier, a filter and `not` can't start a
+// pattern, so they're left out.
+func (v *view) patternItems(c *cursor) []item {
+	out := slices.DeleteFunc(v.operandItems(c), func(it item) bool {
+		return it.class == keywordClass && (it.label == "not" || slices.Contains(binderWords, it.label))
+	})
+	wild := keywordItems("_")[0]
+	wild.detail, wild.insert = "fits every subject", "_ => "
+	out = append(out, wild)
+	ops := anyOperators
+	if env := v.env(c); env != nil && c.left[0] >= 0 {
+		if found := operatorsOf(v.typeOf(c.text(c.left[0], c.left[1]), env)); found != nil {
+			ops = found
+		}
+	}
+	for i, op := range ops {
+		if !slices.Contains([]string{opAnd, opOr, opXor, "+", "-", "??", "?."}, op) {
+			out = append(out, item{label: op, insert: op + " ", kind: protocol.CompletionOperator, rank: rankName, class: i})
+		}
+	}
+	return out
+}
+
+// armNextItems completes what follows an arm's pattern: a guard, or the
+// arm's body.
+func armNextItems() []item {
+	guard := keywordItems("if")[0]
+	guard.insert, guard.detail, guard.rank = "if ", "a guard: the arm fits only when it holds too", rankName
+	return []item{arrowItem(), guard}
+}
+
+// arrowItem is the `=>` that starts an arm's body.
+func arrowItem() item {
+	return item{label: "=>", insert: "=> ", kind: protocol.CompletionOperator, detail: "the arm's body", rank: rankName, class: keywordClass}
+}
+
+// structFieldItems completes the name of a field of a struct value,
+// where one starts in the parentheses after the struct type's name: the
+// fields the value doesn't give yet, those that can't be left out first.
+// It returns nil anywhere else, a host function's call among them.
+func (v *view) structFieldItems(c *cursor) []item {
+	if !c.fields {
+		return nil
+	}
+	env := v.env(c)
+	if env == nil {
+		return nil
+	}
+	st := structOf(env, c.site.name)
+	if st == nil {
+		return nil
+	}
+	out := []item{}
+	for _, f := range st.Fields {
+		if slices.Contains(c.site.given, f.Name) {
+			continue
+		}
+		it := item{label: f.Name, insert: f.Name + ": ", kind: protocol.CompletionField, detail: f.Name + ": " + f.Type.String(), rank: rankExpected,
+			doc: v.kindComment(env.Kind().Name, func(decl ast.Decl) *ast.Ident { return typeField(decl, st.Name, f.Name) })}
+		if _, optional := f.Type.(*types.Optional); optional {
+			it.rank = rankName
+		}
+		out = append(out, it)
+	}
+	return out
+}
+
+// structSnippet builds `Ticket(id: ${1:""}, approved: ${2:false})` for a
+// value of the struct type st: every field that can't be left out, with
+// its type's zero value.
+func structSnippet(st *types.Struct) string {
+	var args []string
+	for _, f := range st.Fields {
+		if _, optional := f.Type.(*types.Optional); !optional {
+			args = append(args, f.Name+": "+placeholder(len(args)+1, f.Type))
+		}
+	}
+	if args == nil {
+		return st.Name + "($0)"
+	}
+	return st.Name + "(" + strings.Join(args, ", ") + ")"
 }
 
 // operandItems completes an operand: every name in scope that's a value,
 // the fields of the inputs and variables in scope whose type is the one
-// the context expects, the literals of that type, the keywords that start
-// an operand, and `outcome` in an assert, only the constants of the
+// the context expects, the literals of that type, the kind's struct
+// types, to build a value of, the keywords that start an operand, and
+// `outcome` in an assert, only the constants of the
 // expected type for a param's default or an invocation's argument, and
 // not the operand on the operator's left, which says nothing compared with itself. What fits
 // the expected type comes first, the nearest scope first among it.
 func (v *view) operandItems(c *cursor) []item {
-	out := keywordItems("any", "all", "filter", "not", "present", kwTrue, kwFalse)
+	out := keywordItems(append(slices.Clone(binderWords), "not", "present", kwTrue, kwFalse)...)
 	env := v.env(c)
 	if env == nil {
 		return out
@@ -611,8 +777,12 @@ func (v *view) operandItems(c *cursor) []item {
 	want := v.expected(c, env)
 	for i := range out {
 		out[i].typ = keywordTypes[out[i].label]
-		if slices.Contains([]string{"any", "all", "filter"}, out[i].label) {
+		if slices.Contains(binderWords, out[i].label) {
 			out[i].snippet = quantifierSnippet(out[i].label, env)
+			if out[i].label == "collect" {
+				// A collect's body is the value per element, not a condition.
+				out[i].snippet = strings.Replace(out[i].snippet, "${3:true}", "${3:x}", 1)
+			}
 		}
 	}
 	if env.InAssert {
@@ -636,6 +806,14 @@ func (v *view) operandItems(c *cursor) []item {
 			out = append(out, deepItems(name, b, env, want)...)
 		}
 	}
+	if !c.constant && invoked == nil {
+		depth := kindDepth(env)
+		for _, st := range env.Kind().Types {
+			if structOf(env, st.Name) != nil {
+				out = append(out, item{label: st.Name, typ: st, kind: protocol.CompletionStruct, detail: "type " + st.Name, desc: "struct value", doc: code(structSource(st)), snippet: structSnippet(st), depth: depth, class: 3})
+			}
+		}
+	}
 	for i := range out {
 		out[i].rank = fit(out[i].typ, want)
 		if out[i].class == keywordClass && out[i].rank != rankExpected {
@@ -653,6 +831,22 @@ func (v *view) operandItems(c *cursor) []item {
 	}
 	return out
 }
+
+// kindDepth returns how many scopes out from env the kind's own names
+// are bound, the inputs and host functions, which is where its struct
+// types rank among the names too.
+func kindDepth(env *check.Env) int {
+	for _, name := range names(env) {
+		if b, _ := env.Lookup(name); b.Entity == check.Input || b.Entity == check.Function || b.Entity == check.DecisionName {
+			return env.Depth(name)
+		}
+	}
+	return 0
+}
+
+// binderWords are the keywords that bind a variable over a list: the
+// quantifiers, `filter` and `collect`.
+var binderWords = []string{"any", "all", "filter", "collect"}
 
 // keywordTypes are the types of the values the operand keywords make.
 var keywordTypes = map[string]types.Type{
@@ -896,6 +1090,9 @@ func (v *view) qualifiedItems(t token.Token, env *check.Env) ([]item, bool) {
 		for _, r := range d.Reasons {
 			out = append(out, item{label: r, kind: protocol.CompletionEnumMember, detail: "reason of " + d.Name, rank: rankName})
 		}
+		for _, r := range v.usedReasons(d, -1) {
+			out = append(out, item{label: r, kind: protocol.CompletionEnumMember, detail: "reason of " + d.Name + ", used in this file", rank: rankName})
+		}
 	default:
 		return nil, false
 	}
@@ -931,6 +1128,9 @@ func (v *view) fieldItems(t types.Type, k *kind.Kind) []item {
 		out := make([]item, len(d.Reasons))
 		for i, r := range d.Reasons {
 			out[i] = item{label: r, kind: protocol.CompletionEnumMember, detail: "the " + d.Name + " candidates with reason " + r, rank: rankName}
+		}
+		for _, r := range v.usedReasons(d, -1) {
+			out = append(out, item{label: r, kind: protocol.CompletionEnumMember, detail: "the " + d.Name + " candidates with reason " + r, rank: rankName})
 		}
 		return out
 	}

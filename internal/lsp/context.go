@@ -1,6 +1,7 @@
 package lsp
 
 import (
+	"bytes"
 	"slices"
 
 	"github.com/spechtlabs/sigil/internal/lexer"
@@ -25,6 +26,8 @@ const (
 	atExpr                    // an operand of an expression
 	atMember                  // the name after `.` or `?.`
 	atOperator                // after an operand, where an operator goes
+	atPattern                 // where an arm of a match starts: its pattern
+	atArmNext                 // after an arm's pattern, where `if` or `=>` goes
 )
 
 // frameKind is what an open bracket, or the document itself, holds.
@@ -32,7 +35,8 @@ type frameKind uint8
 
 const (
 	frameDoc    frameKind = iota // the document's top level
-	frameBody                    // a `when` body
+	frameBody                    // a `when` body, or an arm's body in braces
+	frameArms                    // the arms of a match
 	frameCall                    // a constructor's or invocation's arguments
 	frameAssert                  // an assert's parentheses
 	frameItems                   // the names of a selective import
@@ -44,18 +48,21 @@ const (
 type frame struct {
 	name string // the called name, for frameCall
 	open int    // the index of the opening token; for frameDoc, the first token after the header
-	stmt int    // where statements are: the index of the current statement's first token, -1 between statements
+	stmt int    // where statements are: the index of the current statement's first token, -1 between statements; for frameArms, of the current arm's pattern, and after its `=>` of its body
+	head int    // for frameArms, the index of the `match` keyword, whose subject runs up to open
 	kind frameKind
+	body bool // for frameArms: the current arm's `=>` is behind, so its body follows
 }
 
 // binder is a quantifier or filter whose variable is in scope at the
 // cursor: the cursor is in its body.
 type binder struct {
-	name   string // the variable
-	from   int    // the index of the range's first token
-	colon  int    // the index of the `:` that starts the body
-	depth  int    // the bracket depth of the keyword
-	filter bool   // `filter`, not `any` or `all`
+	name    string // the variable
+	from    int    // the index of the range's first token
+	colon   int    // the index of the `:` that starts the body
+	depth   int    // the bracket depth of the keyword
+	filter  bool   // `filter` or `collect`, not `any` or `all`
+	collect bool   // `collect`, whose body is a value rather than a condition
 }
 
 // cursor is what the tokens before a position say about it: where in a
@@ -87,7 +94,10 @@ type cursor struct {
 	index     [2]int        // the tokens of the operand indexed by the `[` the cursor is in, or -1 and -1
 	paramType [2]int        // the tokens of the type of the param whose default or bound the cursor is in, or -1 and -1
 	place     place
-	inBody    bool // atStatement in a `when` body, rather than at the top level
+	inBody    bool // atStatement in a `when` body or an arm, rather than at the top level
+	inArm     bool // atStatement right after an arm's `=>`, where one constructor, invocation or assert goes
+	arrow     bool // atOperator in an arm's guard, which `=>` can end
+	fields    bool // atExpr where an argument starts in parentheses after a name, which name a field if the name is a struct type's
 	module    bool // the document is a module
 	assert    bool // the cursor is in an assert's condition
 	constant  bool // the operand is a param's default or bound, which is a constant
@@ -159,6 +169,8 @@ func (c *cursor) classify() {
 		}
 	case top.kind == frameGroup:
 		c.expr(c.stmtOf(frames))
+		c.fields = c.place == atExpr && c.site != nil && c.site.fn && c.site.arg == "" && c.siteOpen(frames) == top.open &&
+			(c.lastIndex() == top.open || prev.Kind == token.Comma)
 		if c.toks[top.open].Kind == token.LBracket && top.open > 0 && endsOperand(c.toks[top.open-1]) {
 			if first := c.operandStart(top.open - 1); first >= 0 {
 				c.index = [2]int{first, top.open - 1}
@@ -201,6 +213,15 @@ func (c *cursor) findHeader() int {
 	return -1
 }
 
+// pastLine reports whether token i, or the cursor when the tokens end
+// before it, is on a later line than token i-1.
+func (c *cursor) pastLine(i int) bool {
+	if i < len(c.toks) {
+		return c.toks[i].Pos.Line > c.toks[i-1].Pos.Line
+	}
+	return bytes.IndexByte(c.src[c.toks[i-1].End.Offset:c.start], '\n') >= 0
+}
+
 // headerEnd returns the index of the first token after a policy's or
 // module's header, `policy a.b: Kind@N`, or false when the cursor is in
 // the header, which it then classifies.
@@ -210,6 +231,9 @@ func (c *cursor) headerEnd() (int, bool) {
 		i++
 	}
 	if i >= len(c.toks) || c.toks[i].Kind != token.Colon {
+		if c.module && i > c.header+1 && c.pastLine(i) {
+			return i, true // a module without a kind, whose header ends with its line
+		}
 		return 0, false // the name
 	}
 	i++
@@ -250,6 +274,13 @@ func (c *cursor) frames(body int) []frame {
 			frames = append(frames, c.opening(i, top))
 		case token.RParen, token.RBracket, token.RBrace:
 			frames = closeFrame(frames)
+		case token.FatArrow:
+			// An arm's body is a statement of its own: what follows `=>`
+			// starts one, whatever the pattern before it was.
+			if level(top.kind) {
+				top.stmt = -1
+				top.body = top.kind == frameArms
+			}
 		}
 	}
 	return frames
@@ -260,8 +291,8 @@ func (c *cursor) frames(body int) []frame {
 // from a host function's, the way the parser does: by what comes before.
 func (c *cursor) opening(i int, top *frame) frame {
 	f := frame{kind: frameGroup, open: i, stmt: -1, name: c.toks[i-1].Text}
-	if !level(top.kind) || top.stmt < 0 {
-		return f
+	if !level(top.kind) || top.stmt < 0 || top.kind == frameArms && !top.body {
+		return f // a pattern and a guard hold no statements
 	}
 	first, bracket := c.toks[top.stmt].Kind, c.toks[i].Kind
 	switch {
@@ -272,6 +303,10 @@ func (c *cursor) opening(i int, top *frame) frame {
 	case bracket == token.LBrace && first == token.KwUse && c.toks[i-1].Kind == token.Dot:
 		f.kind = frameItems
 	case bracket == token.LBrace && first == token.KwWhen && (i-1 == top.stmt || endsOperand(c.toks[i-1])):
+		f.kind = frameBody
+	case bracket == token.LBrace && first == token.KwMatch && (i-1 == top.stmt || endsOperand(c.toks[i-1])):
+		f.kind, f.head = frameArms, top.stmt
+	case bracket == token.LBrace && c.toks[i-1].Kind == token.FatArrow:
 		f.kind = frameBody
 	}
 	return f
@@ -287,13 +322,16 @@ func closeFrame(frames []frame) []frame {
 	closed := frames[len(frames)-1]
 	frames = frames[:len(frames)-1]
 	if closed.kind != frameGroup {
-		frames[len(frames)-1].stmt = -1
+		// In a match, the statement that ended was an arm's body, so the
+		// next arm's pattern follows.
+		frames[len(frames)-1].stmt, frames[len(frames)-1].body = -1, false
 	}
 	return frames
 }
 
-// level reports whether a frame holds statements.
-func level(k frameKind) bool { return k == frameDoc || k == frameBody }
+// level reports whether a frame holds statements, or the arms of a
+// match, whose bodies are statements.
+func level(k frameKind) bool { return k == frameDoc || k == frameBody || k == frameArms }
 
 // startsStatement reports whether token i starts a statement in top:
 // anything between statements, a statement keyword, or a name with `(`
@@ -306,7 +344,7 @@ func (c *cursor) startsStatement(i int, top *frame) bool {
 	case t.Kind == token.KwLet && c.toks[i-1].Kind == token.KwPub:
 		return false
 	case t.Kind == token.KwUse, t.Kind == token.KwParam, t.Kind == token.KwLet, t.Kind == token.KwPub,
-		t.Kind == token.KwWhen, t.Kind == token.KwAssert:
+		t.Kind == token.KwWhen, t.Kind == token.KwMatch, t.Kind == token.KwAssert:
 		return true
 	case t.Kind == token.Ident && i+1 < len(c.toks) && c.toks[i+1].Kind == token.LParen:
 		return endsOperand(c.toks[i-1])
@@ -327,6 +365,10 @@ func endsOperand(t token.Token) bool {
 
 // statement classifies a cursor directly in a statement-level frame.
 func (c *cursor) statement(top *frame) {
+	if top.kind == frameArms {
+		c.arm(top)
+		return
+	}
 	c.inBody = top.kind == frameBody
 	prev := c.last()
 	if top.stmt < 0 || endsOperand(prev) && prev.Pos.Line < c.lineOfStart() {
@@ -343,9 +385,89 @@ func (c *cursor) statement(top *frame) {
 		if c.seen(top.stmt, token.Assign) {
 			c.expr(top.stmt)
 		}
-	case token.KwWhen:
+	case token.KwWhen, token.KwMatch:
 		c.expr(top.stmt)
 	}
+}
+
+// arm classifies a cursor directly among the arms of a match: where an
+// arm's pattern starts, in the pattern after its operator, after the
+// pattern, in the guard, or after `=>`, where the arm's body starts. An
+// operand of the pattern is compared with the match's subject, which is
+// what the operand's completions follow.
+func (c *cursor) arm(top *frame) {
+	if top.body {
+		if top.stmt < 0 {
+			c.place, c.inBody, c.inArm = atStatement, true, true
+		}
+		return
+	}
+	subject := [2]int{-1, -1}
+	if top.head+1 <= top.open-1 && c.operandStart(top.open-1) == top.head+1 {
+		subject = [2]int{top.head + 1, top.open - 1}
+	}
+	if top.stmt < 0 {
+		c.place, c.op, c.left = atPattern, "==", subject
+		return
+	}
+	if guard := c.guardOf(top.stmt); guard >= 0 {
+		c.expr(guard + 1)
+		switch {
+		case c.place == atExpr && c.lastIndex() == guard:
+			c.op = opCond
+		case c.place == atOperator:
+			c.arrow = true
+		}
+		return
+	}
+	if endsOperand(c.last()) {
+		c.place = atArmNext
+		return
+	}
+	c.place = atExpr
+	c.binders = c.bindersAt(top.stmt)
+	op, n := c.patternOperator(top.stmt)
+	if n > 0 && c.lastIndex() == top.stmt+n-1 {
+		c.op, c.left = op, subject
+		return
+	}
+	c.operator(top.stmt + n)
+}
+
+// guardOf returns the index of the `if` that starts the guard of the arm
+// whose pattern starts at token from, or -1 when the cursor is still in
+// the pattern.
+func (c *cursor) guardOf(from int) int {
+	depth := 0
+	for i := from; i < len(c.toks); i++ {
+		switch c.toks[i].Kind {
+		case token.LParen, token.LBracket, token.LBrace:
+			depth++
+		case token.RParen, token.RBracket, token.RBrace:
+			depth--
+		case token.KwIf:
+			if depth == 0 {
+				return i
+			}
+		}
+	}
+	return -1
+}
+
+// patternOperator returns the comparison operator the pattern that
+// starts at token i starts with, as cursor.op holds it, and how many
+// tokens spell it: `like`, `not in`. It returns "" and 0 for a pattern
+// that is a value.
+func (c *cursor) patternOperator(i int) (string, int) {
+	t := c.toks[i]
+	if two := twoWord[t.Kind]; two != "" && i+1 < len(c.toks) && c.toks[i+1].Kind == token.KwIn {
+		return two, 2
+	}
+	switch t.Kind {
+	case token.Eq, token.NotEq, token.Lt, token.LtEq, token.Gt, token.GtEq, token.KwIn, token.KwHas, token.KwLike, token.KwMatches:
+		return infix[t.Kind], 1
+	}
+	return "", 0
 }
 
 // lineOfStart returns the line the name being typed, or the cursor, is
@@ -627,9 +749,9 @@ func (c *cursor) bindersAt(from int) []binder {
 	for i := max(from, 0); i < len(c.toks); i++ {
 		t := c.toks[i]
 		switch t.Kind {
-		case token.KwAny, token.KwAll, token.KwFilter:
+		case token.KwAny, token.KwAll, token.KwFilter, token.KwCollect:
 			if i+2 < len(c.toks) && c.toks[i+1].Kind == token.Ident && c.toks[i+2].Kind == token.KwIn {
-				open = append(open, binder{name: c.toks[i+1].Text, from: i + 3, colon: -1, depth: depth, filter: t.Kind == token.KwFilter})
+				open = append(open, binder{name: c.toks[i+1].Text, from: i + 3, colon: -1, depth: depth, filter: t.Kind == token.KwFilter || t.Kind == token.KwCollect, collect: t.Kind == token.KwCollect})
 			}
 		case token.Colon:
 			setColon(open, depth, i)

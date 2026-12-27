@@ -66,6 +66,11 @@ func TestPrint(t *testing.T) {
 		{"body with and", quant(a, bin(ast.OpAnd, b, c)), "any v in a: (b and c)"},
 		{"filter range", &ast.FilterExpr{Var: id("v"), Range: bin(ast.OpCoalesce, a, b), Body: c}, "filter v in a ?? b: c"},
 		{"filter range with a comparison", &ast.FilterExpr{Var: id("v"), Range: bin(ast.OpEq, a, b), Body: c}, "filter v in (a == b): c"},
+		{"collect", &ast.FilterExpr{Var: id("v"), Range: a, Body: bin(ast.OpAdd, b, c), Each: true}, "collect v in a: b + c"},
+		{"collect as an operand", bin(ast.OpIn, a, &ast.FilterExpr{Var: id("v"), Range: b, Body: c, Each: true}), "a in (collect v in b: c)"},
+		{"struct value", &ast.StructLit{Type: id("T"), Fields: []*ast.NamedArg{{Name: id("f"), Value: bin(ast.OpOr, a, b)}, {Name: id("g"), Value: quant(a, b)}}}, "T(f: a or b, g: any v in a: b)"},
+		{"field of a struct value", sel(&ast.StructLit{Type: id("T"), Fields: []*ast.NamedArg{{Name: id("f"), Value: a}}}, "f", false), "T(f: a).f"},
+		{"struct value without fields", &ast.StructLit{Type: id("T")}, "T()"},
 		{"quantifier in a list", &ast.ListLit{Elems: []ast.Expr{quant(a, b), c}}, "[any v in a: b, c]"},
 		{"map key", &ast.MapLit{Entries: []ast.MapEntry{{Key: bin(ast.OpEq, a, b), Value: bin(ast.OpOr, a, c)}}}, "{(a == b): a or c}"},
 		{"three operands break", bin(ast.OpAnd, bin(ast.OpAnd, a, b), c), "a\nand b\nand c"},
@@ -173,14 +178,16 @@ func (g *gen) expr(depth int) ast.Expr {
 		return g.leaf()
 	}
 	d := depth - 1
-	switch g.r.IntN(10) {
+	switch g.r.IntN(11) {
+	case 10:
+		return &ast.StructLit{Type: id("T"), Fields: []*ast.NamedArg{{Name: id("f"), Value: g.expr(d)}, {Name: id("g"), Value: g.expr(d)}}}
 	case 0, 1, 2, 3:
 		return bin(genOps[g.r.IntN(len(genOps))], g.expr(d), g.expr(d))
 	case 4:
 		return un([]ast.Op{ast.OpNot, ast.OpNeg, ast.OpPresent}[g.r.IntN(3)], g.expr(d))
 	case 5:
 		if g.r.IntN(3) == 0 {
-			return &ast.FilterExpr{Var: id("v"), Range: g.expr(d), Body: g.expr(d)}
+			return &ast.FilterExpr{Var: id("v"), Range: g.expr(d), Body: g.expr(d), Each: g.r.IntN(2) == 0}
 		}
 		q := quant(g.expr(d), g.expr(d))
 		if g.r.IntN(2) == 0 {
@@ -238,7 +245,13 @@ func strip(x ast.Expr) ast.Expr {
 	case *ast.QuantExpr:
 		return &ast.QuantExpr{Op: x.Op, Var: x.Var, Range: strip(x.Range), Body: strip(x.Body)}
 	case *ast.FilterExpr:
-		return &ast.FilterExpr{Var: x.Var, Range: strip(x.Range), Body: strip(x.Body)}
+		return &ast.FilterExpr{Var: x.Var, Range: strip(x.Range), Body: strip(x.Body), Each: x.Each}
+	case *ast.StructLit:
+		l := &ast.StructLit{Type: x.Type}
+		for _, f := range x.Fields {
+			l.Fields = append(l.Fields, &ast.NamedArg{Name: f.Name, Value: strip(f.Value)})
+		}
+		return l
 	case *ast.ListLit:
 		l := &ast.ListLit{}
 		for _, e := range x.Elems {
@@ -286,6 +299,10 @@ func spare(x, parent ast.Expr) []ast.Span {
 		visit(x.Range, x.Body)
 	case *ast.FilterExpr:
 		visit(x.Range, x.Body)
+	case *ast.StructLit:
+		for _, f := range x.Fields {
+			visit(f.Value)
+		}
 	case *ast.ListLit:
 		visit(x.Elems...)
 	case *ast.MapLit:

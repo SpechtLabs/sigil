@@ -1,0 +1,41 @@
+warn unused-let (team.main)
+team.sigil:20:5 (team.main): warning: let regions is never read [unused-let]
+   |
+20 | let regions = ["eu"]
+   |     ^^^^^^^
+   = help: remove the let, or read it; a private let can't be imported
+
+warn gated-assert (team.main)
+team.sigil:24:11 (team.main): warning: deploy.guardrails holds asserts and is invoked in a match arm [gated-assert]
+   |
+24 |   prod => guardrails()
+   |           ^^^^^^^^^^^^
+   = help: its asserts only run when that arm applies; invoke it at the top level, or have the host require it
+
+warn gated-deny (team.main)
+team.sigil:24:11 (team.main): warning: deploy.guardrails holds deny rules and is invoked in a match arm [gated-deny]
+   |
+24 |   prod => guardrails()
+   |           ^^^^^^^^^^^^
+   = help: its deny rules only fire when that arm applies; invoke it at the top level, or have the host require it
+
+warn unused-let (team.main)
+team.sigil:27:9 (team.main): warning: let unused_in_arm is never read [unused-let]
+   |
+27 |     let unused_in_arm = actor.name
+   |         ^^^^^^^^^^^^^
+   = help: remove the let, or read it; a private let can't be imported
+
+warn duplicate-invocation (team.main)
+team.sigil:43:1 (team.main): warning: deploy.production is invoked twice with the same arguments [duplicate-invocation]
+   |
+43 | production(approvers: ["a"])
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: the first is on line 32; every rule it holds already fires once, so remove one, or change its arguments
+
+warn duplicate-invocation (team.main)
+team.sigil:47:12 (team.main): warning: deploy.production is invoked twice with the same arguments [duplicate-invocation]
+   |
+47 |   "dev" => production(approvers: ["a"])
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: the first is on line 32; every rule it holds already fires once, so remove one, or change its arguments

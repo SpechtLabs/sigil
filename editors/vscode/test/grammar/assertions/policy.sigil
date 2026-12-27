@@ -93,6 +93,52 @@ let picked = split(service.labels["regions"], ",") all in actor.regions
 //           ^^^^^ entity.name.function.sigil
 //                                                 ^^^ keyword.operator.word.sigil
 
+let steps = collect n in names: Step(upstream: n, until: 80)
+//          ^^^^^^^ keyword.operator.word.sigil
+//          ^^^^^^^ - keyword.other.sigil
+//                       ^^^^^ - variable.parameter.sigil
+//                              ^^^^ entity.name.type.sigil
+//                                   ^^^^^^^^ variable.other.property.sigil
+//                                           ^ punctuation.separator.colon.sigil
+//                                              ^ - variable.other.property.sigil
+//                                                ^^^^^ variable.other.property.sigil
+//                                                       ^^ constant.numeric.integer.sigil
+
+match model.name {
+// <----- keyword.control.sigil
+//          ^^^^ variable.other.property.sigil
+  "claude-opus-latest" if "platform" in user.groups => serve(reason: preview, as: "claude-opus-5-7")
+//^^^^^^^^^^^^^^^^^^^^ string.quoted.double.sigil
+//                     ^^ keyword.control.sigil
+//                                   ^^ keyword.operator.word.sigil
+//                                                  ^^ keyword.operator.arrow.sigil
+//                                                     ^^^^^ entity.name.function.sigil
+//                                                                            ^^ variable.parameter.sigil
+//                                                                            ^^ - keyword.other.sigil
+  like "claude-fable-*" => route(reason: must_not_be_stored, via: ["bedrock-zdr"])
+//^^^^ keyword.operator.word.sigil
+//                      ^^ keyword.operator.arrow.sigil
+  not in known if (user.trial) => deny(reason: unknown_model)
+//^^^ keyword.operator.word.sigil
+//    ^^ keyword.operator.word.sigil
+//             ^^ keyword.control.sigil
+//             ^^ - entity.name.function.sigil
+  >= 3 => {
+//^^ keyword.operator.sigil
+//     ^^ keyword.operator.arrow.sigil
+    let _ = 1
+//      ^ - constant.language.wildcard.sigil
+    assert("has_upstream", both != [])
+//  ^^^^^^ keyword.control.sigil
+  }
+  _ if user.blocked => deny(reason: blocked)
+//^ constant.language.wildcard.sigil
+//  ^^ keyword.control.sigil
+  _ => route(reason: bedrock_first, via: claude)
+//^ constant.language.wildcard.sigil
+//  ^^ keyword.operator.arrow.sigil
+}
+
 assert("no_root", all g in grants: g != "root")
 // <------ keyword.control.sigil
 //     ^^^^^^^^^ string.quoted.double.sigil
@@ -150,3 +196,12 @@ module deploy.common: DeployApproval@1
 // <------ keyword.other.sigil
 //     ^^^^^^^^^^^^^ entity.name.namespace.sigil
 //                    ^^^^^^^^^^^^^^ entity.name.type.sigil
+
+---
+
+module gateway.names
+// <------ keyword.other.sigil
+//     ^^^^^^^^^^^^^ entity.name.namespace.sigil
+
+pub let platform_team = "platform"
+// <--- keyword.other.sigil

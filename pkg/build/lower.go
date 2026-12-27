@@ -1,6 +1,7 @@
 package build
 
 import (
+	"reflect"
 	"regexp"
 	"strconv"
 	"strings"
@@ -9,6 +10,7 @@ import (
 	"github.com/spechtlabs/sigil/internal/gokind"
 	"github.com/spechtlabs/sigil/internal/kind"
 	"github.com/spechtlabs/sigil/internal/token"
+	"github.com/spechtlabs/sigil/internal/types"
 )
 
 // node is an expression as the builder records it. It turns into a
@@ -63,6 +65,14 @@ type callNode struct {
 	name string
 	args []node
 	s    Site
+}
+
+// structNode is a value of a struct type of the kind, built from its
+// fields by name.
+type structNode struct {
+	t      reflect.Type
+	fields []Argument
+	s      Site
 }
 
 // listNode is a list literal of expressions.
@@ -120,6 +130,38 @@ func (n *callNode) lower(l *lowerer) ast.Expr {
 		c.Args[i] = l.expr(a, n.s)
 	}
 	return c
+}
+
+// lower names the Sigil type the Go type maps to under the kind, and
+// leaves which fields the type has and needs to the checker.
+func (n *structNode) lower(l *lowerer) ast.Expr {
+	t, ok := l.binding.TypeOf(n.t)
+	st, isStruct := t.(*types.Struct)
+	if !ok || !isStruct {
+		l.errorf(n.s, "Go type %v isn't a struct type of kind %s; build.Struct builds a value of a struct the kind's input or a payload holds", n.t, l.model.Name)
+		return &ast.BadExpr{}
+	}
+	if full := l.model.Type(st.Name); full != nil {
+		st = full // the binding's own type names the struct without its fields
+	}
+	lit := &ast.StructLit{Type: &ast.Ident{Name: st.Name}, Fields: make([]*ast.NamedArg, 0, len(n.fields))}
+	given := map[string]bool{}
+	for _, f := range n.fields {
+		switch {
+		case !isIdent(f.name):
+			l.errorf(f.s, "field name %q isn't an identifier", f.name)
+			continue
+		case given[f.name]:
+			l.errorf(f.s, "field %s is given twice", f.name)
+			continue
+		case st.Field(f.name) == nil:
+			l.errorf(f.s, "type %s has no field %s; it has: %s", st.Name, f.name, st.FieldNames())
+			continue
+		}
+		given[f.name] = true
+		lit.Fields = append(lit.Fields, &ast.NamedArg{Name: &ast.Ident{Name: f.name}, Value: l.expr(f.x, f.s)})
+	}
+	return lit
 }
 
 func (n *listNode) lower(l *lowerer) ast.Expr {

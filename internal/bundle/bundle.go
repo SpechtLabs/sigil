@@ -4,6 +4,15 @@
 // API and the CLI both load through it, so a bundle resolves the same
 // way whether it comes from an [io/fs.FS] or from command-line paths.
 //
+// A bundle is one kind's view of a set of files that may hold documents
+// of several kinds. It checks the documents written against its kind and
+// the modules without a kind, which every kind imports. A document
+// written against another kind keeps its name, so the name has one
+// definition across the files and a `use` of it says why it can't be
+// imported, and is otherwise left to the bundle of its own kind. [Read]
+// parses a source once into a [Parsed], which any number of bundles, one
+// per kind, then add with [Bundle.AddParsed].
+//
 // A [Bundle] drives the front of the pipeline for many files at once: it
 // parses each file as it's added, runs the checker over each document
 // with the bundle as its resolver, and hands a clean root to
@@ -22,8 +31,9 @@
 // diagnostic quotes the source it was reported against.
 //
 // Diagnostics accumulate in the bundle rather than stopping it, so one
-// run reports every error. [Bundle.Errors] returns them, and
-// [Bundle.Compile] returns them with the root's own. A Bundle isn't safe
+// run reports every error. [Bundle.Errors] returns them all, and
+// [Bundle.Compile] returns those that count for its root, the ones in
+// the documents the root uses, with the root's own. A Bundle isn't safe
 // for concurrent use.
 package bundle
 
@@ -59,8 +69,12 @@ type Bundle struct {
 	docs    map[string]*Document
 	trusted *Bundle                // documents from a trusted source, resolved before this bundle's
 	quotes  map[*diag.Error][]byte // the source each diagnostic was reported against
-	order   []string
+	owners  map[*diag.Error]string // the name a diagnostic is about, when no indexed document holds it: one defined twice
+	sort    *sorter                // the import order so far; nil until a document is checked
+	order   []string               // the bundle's own policies and modules, in read order
+	seen    []*Document            // every document read, indexed or left out, to tell which one a diagnostic is in
 	errs    diag.ErrorList
+	sorted  int // how many of sort's documents are checked
 	loaded  int // counts the sources Load has read, so a document knows which one it came from
 	read    int // policies and modules added, indexed or not
 	checked bool
@@ -74,11 +88,15 @@ type Document struct {
 	Exported *check.Exported // what a `use` of the document sees; nil until checked
 	Name     string          // the name in the document's header
 	File     string
-	src      []byte // the source of the file it was read from
-	from     int    // which source Load read it from, by the count of sources loaded before it
-	Kind     bool   // a kind document, indexed only so `use` of its name is an error
-	Trusted  bool   // the document comes from the trusted bundle
-	failed   bool   // checked with errors, or in an import cycle
+	// Foreign is the kind a document written against another kind than
+	// the bundle's names. Such a document is indexed only so its name has
+	// one definition and a `use` of it is an error; it's never checked.
+	Foreign string
+	src     []byte // the source of the file it was read from
+	from    int    // which source Load read it from, by the count of sources loaded before it
+	Kind    bool   // a kind document, indexed only so `use` of its name is an error
+	Trusted bool   // the document comes from the trusted bundle
+	failed  bool   // checked with errors, or in an import cycle
 }
 
 // Module reports whether the document is a module.
@@ -87,13 +105,20 @@ func (d *Document) Module() bool {
 	return ok
 }
 
+// Kindless reports whether the document is a module without a kind,
+// `module name`, which documents of every kind import.
+func (d *Document) Kindless() bool {
+	m, ok := d.Node.(*ast.ModuleDoc)
+	return ok && m.Kind == nil
+}
+
 // Clean reports whether the document checked without errors, which is
 // what a lint needs before it reads the checker's Info.
 func (d *Document) Clean() bool { return d.Info != nil && !d.failed }
 
 // New returns an empty bundle for k.
 func New(k *kind.Kind) *Bundle {
-	return &Bundle{kind: k, Sources: map[string][]byte{}, docs: map[string]*Document{}, quotes: map[*diag.Error][]byte{}}
+	return &Bundle{kind: k, Sources: map[string][]byte{}, docs: map[string]*Document{}, quotes: map[*diag.Error][]byte{}, owners: map[*diag.Error]string{}}
 }
 
 // Redefined is the diagnostic for doc, a policy or module in file, taking
@@ -181,16 +206,19 @@ func (b *Bundle) add(file string, src []byte, docs []ast.Doc, checkKind bool) {
 // index records doc, read from file whose source is src, by its header
 // name, or reports the name as defined twice. A document that's a copy
 // of one an earlier source or the trusted bundle defines, byte for byte,
-// is left out instead: it's the same definition, read twice. With
-// checkKind, a kind document with the bundle's kind name must match the
-// contract; one for another kind is ignored.
+// is left out instead: it's the same definition, read twice. A policy or
+// module written against another kind is indexed as foreign, so its name
+// is taken and nothing else. With checkKind, a kind document with the
+// bundle's kind name must match the contract; one for another kind is
+// ignored.
 func (b *Bundle) index(file string, src []byte, doc ast.Doc, checkKind bool) {
 	var name string
+	var ref *ast.Ident
 	switch d := doc.(type) {
 	case *ast.PolicyDoc:
-		name = d.Name.String()
+		name, ref = d.Name.String(), d.Kind
 	case *ast.ModuleDoc:
-		name = d.Name.String()
+		name, ref = d.Name.String(), d.Kind
 	case *ast.KindDoc:
 		if checkKind && d.Name.Name == b.kind.Name {
 			c := check.New(file)
@@ -199,8 +227,10 @@ func (b *Bundle) index(file string, src []byte, doc ast.Doc, checkKind bool) {
 			}
 			b.report(src, c.Errors()...)
 		}
+		entry := &Document{Node: doc, Name: d.Name.Name, File: file, Kind: true, src: src, from: b.loaded}
+		b.seen = append(b.seen, entry)
 		if _, taken := b.docs[d.Name.Name]; !taken {
-			b.docs[d.Name.Name] = &Document{Node: doc, Name: d.Name.Name, File: file, Kind: true, src: src, from: b.loaded}
+			b.docs[d.Name.Name] = entry
 		}
 		return
 	default:
@@ -208,15 +238,23 @@ func (b *Bundle) index(file string, src []byte, doc ast.Doc, checkKind bool) {
 	}
 	b.read++
 	d := &Document{Node: doc, Name: name, File: file, src: src, from: b.loaded}
+	if ref != nil && ref.Name != b.kind.Name {
+		d.Foreign = ref.Name
+	}
+	b.seen = append(b.seen, d)
 	if prev := b.lookup(name); prev != nil && !prev.Kind {
 		if (prev.Trusted || prev.from != d.from) && prev.src != nil && bytes.Equal(prev.text(), d.text()) {
 			return
 		}
-		b.report(src, Redefined(file, doc, prev))
+		e := Redefined(file, doc, prev)
+		b.owners[e] = name
+		b.report(src, e)
 		return
 	}
 	b.docs[name] = d
-	b.order = append(b.order, name)
+	if d.Foreign == "" {
+		b.order = append(b.order, name)
+	}
 }
 
 // text is the document's source, from its header to its end.
@@ -255,7 +293,8 @@ func (b *Bundle) lookup(name string) *Document {
 func (b *Bundle) Document(name string) *Document { return b.lookup(name) }
 
 // Documents lists the bundle's own policies and modules, in the order
-// they were read. Trusted documents aren't the bundle's own.
+// they were read: those written against its kind, and the modules without
+// a kind. Trusted documents aren't the bundle's own.
 func (b *Bundle) Documents() []*Document {
 	out := make([]*Document, len(b.order))
 	for i, n := range b.order {
@@ -297,14 +336,212 @@ func (b *Bundle) Check() {
 	b.checked = true
 	if b.trusted != nil {
 		b.trusted.Check()
-		for _, e := range b.trusted.errs {
-			b.report(b.trusted.quotes[e], e)
+		b.adopt()
+	}
+	b.checkFrom(b.order)
+}
+
+// CheckOnly checks the named documents and every document they use,
+// directly or through others, and nothing else, so a caller that compiles
+// one root reads what the checker learned about it without paying for,
+// or failing on, the rest of the bundle. A name the bundle doesn't define
+// is skipped.
+func (b *Bundle) CheckOnly(names ...string) {
+	b.prepare(names)
+}
+
+// prepare checks the named documents and what they use, and returns
+// their scope: every name they reach.
+func (b *Bundle) prepare(names []string) map[string]bool {
+	scope := b.reach(names)
+	if b.checked {
+		return scope
+	}
+	if b.trusted != nil {
+		var reached []string
+		for _, name := range b.trusted.order {
+			if scope[name] {
+				reached = append(reached, name)
+			}
 		}
-		b.trusted.errs = nil
+		b.trusted.checkFrom(reached)
+		b.adopt()
 	}
-	for _, name := range b.topological() {
-		b.checkDoc(b.docs[name])
+	b.checkFrom(names)
+	return scope
+}
+
+// adopt moves the trusted bundle's diagnostics into this one, each with
+// the source it quotes and the name it's about.
+func (b *Bundle) adopt() {
+	for _, e := range b.trusted.errs {
+		if name, ok := b.trusted.owners[e]; ok {
+			b.owners[e] = name
+		}
+		b.report(b.trusted.quotes[e], e)
 	}
+	b.trusted.errs = nil
+}
+
+// checkFrom checks the named documents of the bundle's own and every
+// own document they import, in import order, skipping those checked
+// before.
+func (b *Bundle) checkFrom(names []string) {
+	if b.sort == nil {
+		b.sort = &sorter{b: b, state: map[string]int{}, depth: map[string]int{}}
+	}
+	for _, name := range names {
+		if b.sort.own(name) {
+			b.sort.visit(name)
+		}
+	}
+	for ; b.sorted < len(b.sort.out); b.sorted++ {
+		b.checkDoc(b.docs[b.sort.out[b.sorted]])
+	}
+}
+
+// reach returns the scope of the named documents: their names and the
+// name of every document they use, directly or through others, whether
+// or not a document of that name exists. A trusted document's imports
+// resolve in the trusted bundle only, as the checker resolves them.
+func (b *Bundle) reach(names []string) map[string]bool {
+	type item struct {
+		from *Bundle
+		name string
+	}
+	scope := map[string]bool{}
+	done := map[item]bool{}
+	queue := make([]item, 0, len(names))
+	for _, name := range names {
+		queue = append(queue, item{b, name})
+	}
+	for len(queue) > 0 {
+		it := queue[len(queue)-1]
+		queue = queue[:len(queue)-1]
+		if done[it] {
+			continue
+		}
+		done[it] = true
+		scope[it.name] = true
+		d := it.from.lookup(it.name)
+		if d == nil || d.Kind || d.Foreign != "" {
+			continue
+		}
+		from := it.from
+		if d.Trusted && from.trusted != nil {
+			from = from.trusted
+		}
+		for _, u := range uses(d.Node) {
+			if u.Path != nil {
+				queue = append(queue, item{from, u.Path.String()})
+			}
+		}
+	}
+	return scope
+}
+
+// counts reports whether e counts for a compile of scope: it's about a
+// name in scope, or in a document in scope, or in a kind document of the
+// bundle's kind, or in no document at all, such as a header that doesn't
+// parse, which could have been any document. What's wrong inside a
+// document of another kind never counts: its own kind reports it, and
+// here only its name matters.
+func (b *Bundle) counts(e *diag.Error, scope map[string]bool) bool {
+	if e == nil {
+		return false
+	}
+	if name, ok := b.owners[e]; ok {
+		return scope[name]
+	}
+	if e.Doc != "" {
+		if d := b.lookup(e.Doc); d != nil && d.Foreign != "" {
+			return false
+		}
+		return scope[e.Doc]
+	}
+	d := b.holding(e)
+	switch {
+	case d == nil:
+		return true
+	case d.Kind:
+		return d.Name == b.kind.Name
+	case d.Foreign != "":
+		return false
+	}
+	return scope[d.Name]
+}
+
+// holding returns the document e is in, among every document read, the
+// trusted bundle's included, or nil for a diagnostic outside all of them.
+// A document that doesn't parse ends, as far as its node goes, where the
+// parser gave up, so the text up to the next `---` line belongs to it
+// too.
+func (b *Bundle) holding(e *diag.Error) *Document {
+	if e == nil || !e.Pos.IsValid() {
+		return nil
+	}
+	src, quoted := b.quotes[e]
+	var last *Document
+	for from := b; from != nil; from = from.trusted {
+		for _, d := range from.seen {
+			if d.File != e.File || quoted && !sameSource(d.src, src) {
+				continue
+			}
+			if d.contains(e.Pos) {
+				return d
+			}
+			if start := d.Node.Pos().Offset; start <= e.Pos.Offset && (last == nil || start > last.Node.Pos().Offset) {
+				last = d
+			}
+		}
+		if last != nil {
+			break
+		}
+	}
+	if last == nil || e.Pos.Offset > len(last.src) {
+		return nil
+	}
+	for line := range bytes.Lines(last.src[last.Node.End().Offset:e.Pos.Offset]) {
+		if string(bytes.TrimSpace(line)) == "---" {
+			return nil // past the document's separator: in a header that didn't parse
+		}
+	}
+	return last
+}
+
+// ErrorsFor checks the named documents and what they use, and returns
+// the diagnostics that count for a compile of them, as [Bundle.Compile]
+// counts them for one root, sorted by file and position, or nil.
+func (b *Bundle) ErrorsFor(names ...string) diag.ErrorList {
+	return b.errorsIn(b.prepare(names))
+}
+
+// OwnErrors checks every document of the bundle's kind and every module
+// without a kind, and returns the diagnostics that count for them, as
+// [Bundle.ErrorsFor] counts them, sorted by file and position, or nil. A
+// document of theirs whose name was already taken counts too. What's
+// wrong inside a document of another kind doesn't: only its name matters
+// here.
+func (b *Bundle) OwnErrors() diag.ErrorList {
+	scope := b.prepare(b.order)
+	for _, d := range b.seen {
+		if !d.Kind && d.Foreign == "" {
+			scope[d.Name] = true
+		}
+	}
+	return b.errorsIn(scope)
+}
+
+// errorsIn returns the diagnostics so far that count for scope, sorted
+// by file and position, or nil.
+func (b *Bundle) errorsIn(scope map[string]bool) diag.ErrorList {
+	var out diag.ErrorList
+	for _, e := range b.Errors() {
+		if b.counts(e, scope) {
+			out = append(out, e)
+		}
+	}
+	return out
 }
 
 // anyPolicy reports whether any of the named documents is a policy.
@@ -328,21 +565,14 @@ func uses(d ast.Doc) []*ast.UseStmt {
 	return nil
 }
 
-// topological orders the bundle's own documents so that every document
-// comes after the ones it imports, leaving out documents in an import
-// cycle, which it reports, and reports a chain of imports longer than
-// MaxImportDepth.
-func (b *Bundle) topological() []string {
-	s := &sorter{b: b, state: map[string]int{}, depth: map[string]int{}}
-	for _, name := range b.order {
-		s.visit(name)
-	}
-	return s.out
-}
-
-// sorter is one depth-first pass over the import graph. It keeps its own
-// stack rather than recursing, so a chain of imports of any length is
-// sorted and measured without growing the goroutine's stack.
+// sorter orders the bundle's own documents so that every document comes
+// after the ones it imports, leaving out documents in an import cycle,
+// which it reports, and reports a chain of imports longer than
+// MaxImportDepth. It's a depth-first pass over the import graph that
+// keeps its own stack rather than recursing, so a chain of imports of
+// any length is sorted and measured without growing the goroutine's
+// stack. A bundle keeps one, so documents visited for one root aren't
+// visited again for the next.
 type sorter struct {
 	b     *Bundle
 	state map[string]int // unseen, visiting or done, by document name
@@ -402,7 +632,7 @@ func (s *sorter) visit(root string) {
 // own policies or modules, the documents the sorter orders.
 func (s *sorter) own(dep string) bool {
 	d, ok := s.b.docs[dep]
-	return ok && !d.Kind
+	return ok && !d.Kind && d.Foreign == ""
 }
 
 // enter puts a document on the path.
@@ -478,8 +708,8 @@ func (b *Bundle) checkDoc(d *Document) {
 	if d == nil {
 		return
 	}
-	if d.failed {
-		return // in an import cycle, reported with a stub export
+	if d.failed || d.Info != nil {
+		return // in an import cycle, reported with a stub export, or checked before
 	}
 	c := check.New(d.File)
 	c.Resolver = b.resolve
@@ -506,6 +736,8 @@ func (b *Bundle) resolve(name string) (*check.Exported, bool) {
 		return nil, false
 	case d.Kind:
 		return &check.Exported{Name: name, Kind: true}, true
+	case d.Foreign != "":
+		return &check.Exported{Name: name, Foreign: d.Foreign}, true
 	case d.Exported == nil:
 		// Not checked yet: it's in an import cycle, or trusted and
 		// unchecked. Report as unknown rather than crash.
@@ -524,15 +756,19 @@ type Options struct {
 	Static bool
 }
 
-// Compile checks the bundle and compiles the policy called root. The
-// errors are the bundle's own and this root's, sorted by file and
-// position; compiling one root never leaves errors behind for the next,
-// so a tool can compile every policy of a bundle in turn. Any error in
-// the bundle, even in a document root doesn't use, fails the compile.
+// Compile checks the policy called root and every document it uses, and
+// compiles it. The errors are those that count for the root and its own,
+// sorted by file and position: the ones in a document the root uses,
+// directly or through others, in a kind document of the bundle's kind,
+// or outside every document, such as a header that doesn't parse, and a
+// second definition of a name the root uses. An error in a document the
+// root doesn't use doesn't fail the compile. Compiling one root never
+// leaves errors behind for the next, so a tool can compile every policy
+// of a bundle in turn.
 func (b *Bundle) Compile(root string, o Options) (*eval.Policy, diag.ErrorList) {
-	b.Check()
+	scope := b.prepare([]string{root})
 	fail := func(errs ...*diag.Error) diag.ErrorList {
-		all := append(append(diag.ErrorList{}, b.Errors()...), errs...)
+		all := append(append(diag.ErrorList{}, b.errorsIn(scope)...), errs...)
 		sortErrors(all)
 		return all
 	}
@@ -540,6 +776,8 @@ func (b *Bundle) Compile(root string, o Options) (*eval.Policy, diag.ErrorList) 
 	switch {
 	case d == nil:
 		return nil, fail(b.noRoot(root))
+	case d.Foreign != "":
+		return nil, fail(b.foreignRoot(d))
 	case d.Module():
 		return nil, fail(b.quote(d, &diag.Error{
 			File: d.File, Pos: d.Node.Pos(), End: d.Node.Pos(),
@@ -547,7 +785,7 @@ func (b *Bundle) Compile(root string, o Options) (*eval.Policy, diag.ErrorList) 
 			Help: "a module holds only lets and has no rules to evaluate; name a policy",
 		}))
 	}
-	if errs := b.Errors(); errs != nil {
+	if errs := b.errorsIn(scope); errs != nil {
 		return nil, errs
 	}
 	prog, err := eval.CompilePolicy(b.source(d), b.kind, o.Binding, linker{b}, eval.Options{Params: o.Params, Static: o.Static})
@@ -558,6 +796,129 @@ func (b *Bundle) Compile(root string, o Options) (*eval.Policy, diag.ErrorList) 
 		return nil, fail(errs...)
 	}
 	return prog, nil
+}
+
+// Root is one root of [Bundle.CompileRoots]: a policy's name, and the
+// params the host bound for it.
+type Root struct {
+	Params map[string]eval.Value
+	Name   string
+}
+
+// RootsName is the name the union of a kind's roots compiles under, such
+// as `roots:DeployApproval`. It isn't a document name, so no document can
+// take it.
+func RootsName(kindName string) string { return "roots:" + kindName }
+
+// Roots checks the bundle's own policies and every document they use,
+// and returns the roots among them, sorted by name: every policy that no
+// other policy invokes, under a `when` or not. Trusted policies are never
+// roots. With errors in those documents the list may be incomplete;
+// [Bundle.CompileRoots] reports them.
+func (b *Bundle) Roots() []string {
+	policies := b.Policies()
+	scope := b.prepare(policies)
+	invoked := map[string]bool{}
+	for from := b; from != nil; from = from.trusted {
+		for name, d := range from.docs {
+			if !scope[name] || d.Info == nil {
+				continue
+			}
+			for _, target := range d.Info.Invocations {
+				invoked[target] = true
+			}
+		}
+	}
+	var roots []string
+	for _, name := range policies {
+		if !invoked[name] {
+			roots = append(roots, name)
+		}
+	}
+	sort.Strings(roots)
+	return roots
+}
+
+// CompileRoots compiles the union of roots, which [Bundle.Roots]
+// returned, into one policy called [RootsName] of the bundle's kind: it
+// evaluates as a root policy that invokes each of them at its top level
+// with no arguments, as [eval.CompileRoots] describes. The errors are
+// those that count for any of the bundle's own policies, as
+// [Bundle.Compile] counts them for one root, so an error in a module no
+// policy uses doesn't fail the compile. A bundle without a policy of its
+// kind is an error. o.Params is ignored; each root carries its own.
+func (b *Bundle) CompileRoots(roots []Root, o Options) (*eval.Policy, diag.ErrorList) {
+	policies := b.Policies()
+	scope := b.prepare(policies)
+	for _, d := range b.seen {
+		// A policy of the kind whose name was taken would have been a
+		// root, so its name counts though the policy isn't indexed.
+		if !d.Kind && d.Foreign == "" && !d.Module() {
+			scope[d.Name] = true
+		}
+	}
+	fail := func(errs ...*diag.Error) diag.ErrorList {
+		all := append(append(diag.ErrorList{}, b.errorsIn(scope)...), errs...)
+		sortErrors(all)
+		return all
+	}
+	if len(policies) == 0 {
+		return nil, fail(b.noPolicies())
+	}
+	if errs := b.errorsIn(scope); errs != nil {
+		return nil, errs
+	}
+	srcs := make([]eval.Root, 0, len(roots))
+	var unbound diag.ErrorList
+	for _, r := range roots {
+		d := b.lookup(r.Name)
+		if d == nil || d.Kind || d.Foreign != "" || d.Info == nil {
+			return nil, fail(b.noRoot(r.Name))
+		}
+		srcs = append(srcs, eval.Root{Source: b.source(d), Params: r.Params})
+		if !o.Static {
+			unbound = append(unbound, b.unbound(d, r.Params)...)
+		}
+	}
+	if unbound != nil {
+		return nil, fail(unbound...)
+	}
+	prog, err := eval.CompileRoots(RootsName(b.kind.Name), srcs, b.kind, o.Binding, linker{b}, eval.Options{Static: o.Static})
+	if err != nil {
+		return nil, fail(err)
+	}
+	if errs := b.require(prog, o.Require); errs != nil {
+		return nil, fail(errs...)
+	}
+	return prog, nil
+}
+
+// unbound returns an error for every param of the root d that has no
+// default and no value in params, so one compile reports them all.
+func (b *Bundle) unbound(d *Document, params map[string]eval.Value) diag.ErrorList {
+	if d == nil {
+		return nil
+	}
+	doc, ok := d.Node.(*ast.PolicyDoc)
+	if !ok {
+		return nil
+	}
+	var errs diag.ErrorList
+	for _, s := range doc.Stmts {
+		p, isParam := s.(*ast.ParamStmt)
+		if !isParam || p.Default != nil || p.Name == nil {
+			continue
+		}
+		if _, bound := params[p.Name.Name]; bound {
+			continue
+		}
+		errs = append(errs, b.quote(d, &diag.Error{
+			File: d.File, Doc: d.Name, Pos: p.Pos(), End: p.End(),
+			Msg:  fmt.Sprintf("param `%s` of root %s has no value", p.Name.Name, d.Name),
+			Help: fmt.Sprintf("every policy no other policy invokes is a root, compiled with no arguments; give the param a default, bind it with policy.Params{%q: ...}, or invoke %s from another policy", p.Name.Name, d.Name),
+		}))
+	}
+	return errs
 }
 
 // require checks that the root reaches every required policy through
@@ -580,6 +941,11 @@ func (b *Bundle) require(prog *eval.Policy, names []string) diag.ErrorList {
 					Help: fmt.Sprintf("the host requires %s for every %s policy; move the call to the top level", name, b.kind.Name),
 				}))
 			}
+		case prog.Union():
+			errs = append(errs, &diag.Error{
+				Msg:  fmt.Sprintf("no root of %s invokes %s", b.kind.Name, name),
+				Help: fmt.Sprintf("the host requires %s for every %s policy, and the roots are %s; import it with `use %s` and invoke it at the top level of one of them", name, b.kind.Name, strings.Join(prog.Roots, ", "), name),
+			})
 		default:
 			errs = append(errs, b.quote(root, &diag.Error{
 				File: root.File, Pos: root.Node.Pos(), End: root.Node.Pos(),
@@ -604,7 +970,7 @@ type linker struct{ b *Bundle }
 
 func (l linker) Source(name string) (*eval.Source, bool) {
 	d := l.b.lookup(name)
-	if d == nil || d.Kind || d.Info == nil {
+	if d == nil || d.Kind || d.Foreign != "" || d.Info == nil {
 		return nil, false
 	}
 	return l.b.source(d), true
@@ -618,6 +984,58 @@ func (b *Bundle) noRoot(name string) *diag.Error {
 		help = "the bundle defines: " + strings.Join(policies, ", ")
 	}
 	return &diag.Error{Msg: fmt.Sprintf("bundle has no policy %s", name), Help: help}
+}
+
+// foreignRoot is the error for a root written against another kind.
+func (b *Bundle) foreignRoot(d *Document) *diag.Error {
+	if d == nil {
+		return nil
+	}
+	e := &diag.Error{
+		File: d.File, Pos: d.Node.Pos(), End: d.Node.Pos(),
+		Msg:  fmt.Sprintf("%s %s is written against kind %s, not %s", describe(d.Node), d.Name, d.Foreign, b.kind.Name),
+		Help: fmt.Sprintf("a kind compiles the policies written against it; load %s with the %s kind", d.Name, d.Foreign),
+	}
+	if ref := kindRef(d.Node); ref != nil {
+		e.Pos, e.End = ref.Pos(), ref.End()
+	}
+	return b.quote(d, e)
+}
+
+// noPolicies is the error for a union of roots over a bundle that holds
+// no policy of the bundle's kind, naming the kinds its documents are
+// written against.
+func (b *Bundle) noPolicies() *diag.Error {
+	kinds := map[string]bool{}
+	for _, d := range b.docs {
+		if d.Foreign != "" {
+			kinds[d.Foreign] = true
+		}
+	}
+	help := fmt.Sprintf("a policy takes part when its header names the kind, like `policy <name>: %s@%d`; the bundle holds no policy of any kind", b.kind.Name, b.kind.Version)
+	if len(kinds) > 0 {
+		names := make([]string, 0, len(kinds))
+		for k := range kinds {
+			names = append(names, k)
+		}
+		sort.Strings(names)
+		help = fmt.Sprintf("a policy takes part when its header names the kind, like `policy <name>: %s@%d`; the bundle's documents are written against: %s", b.kind.Name, b.kind.Version, strings.Join(names, ", "))
+		if near, ok := diag.Nearest(b.kind.Name, names); ok {
+			help = fmt.Sprintf("did you mean `%s`? %s", near, help)
+		}
+	}
+	return &diag.Error{Msg: fmt.Sprintf("bundle has no %s policy", b.kind.Name), Help: help}
+}
+
+// kindRef returns the kind a policy's or module's header names, or nil.
+func kindRef(d ast.Doc) *ast.Ident {
+	switch d := d.(type) {
+	case *ast.PolicyDoc:
+		return d.Kind
+	case *ast.ModuleDoc:
+		return d.Kind
+	}
+	return nil
 }
 
 // Errors returns every diagnostic so far, sorted by file and position,

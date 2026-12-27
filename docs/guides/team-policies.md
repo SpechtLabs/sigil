@@ -105,6 +105,45 @@ p, err := Deploy.Load(teamFS, "payments.production",
 
 [Policies in a ConfigMap](/guides/configmaps/#load-it-in-the-service) shows the full setup, and [Trusted sources](/reference/bundles/#trusted-sources) the rules.
 
+## Load all team policies together
+
+`Load` names one root, which suits a host that picks a team's policy per request. A host that wants one decision from everything the teams wrote loads the roots of the kind instead:
+
+```go
+gate, err := Deploy.LoadRoots(policies, policy.Require("deploy.guardrails"))
+```
+
+[`LoadRoots`](/reference/go-api/#loadroots) compiles every policy of the kind that no other policy invokes, as if one policy invoked each of them. A team adds a policy by adding a document, and the host has no list of roots to keep. Three things differ from `Load`:
+
+- Every root takes part in every evaluation, so `Require` holds when one root invokes the guardrails at its top level. A `deploy.guardrails` that nobody invokes is a root itself.
+- A root is compiled with no arguments. Give each root's params defaults, or bind them with `policy.Params`, which sets a name in every root that declares it.
+- Every policy of the kind has to check, so one team's typo fails the load of the kind. Policies of other kinds in the same bundle don't; see [What a load checks](/reference/bundles/#what-a-load-checks).
+
+To try it without a host, run `sigil eval --roots DeployApproval`, and test it with a [test file](/reference/test-files/) that holds `roots: DeployApproval`.
+
+## Share constants between kinds
+
+A module belongs to a kind, so its `let`s can read the kind's inputs. Names that two kinds share, such as a team's name or a limit, go in a module without a kind, which policies of every kind import:
+
+```sigil
+module platform.names
+
+pub let platform_team = "platform"
+pub let min_soak = 24h
+```
+
+```sigil
+policy deploy.soak: DeployApproval@1
+
+use platform.names.{min_soak}
+
+when release.soak < min_soak and not release.hotfix {
+  deny(reason: soak_too_short)
+}
+```
+
+It holds constants only: literals, its own `let`s and those of other modules without a kind. See [Modules without a kind](/reference/policy-files/#modules-without-a-kind).
+
 ## Bind params from Go instead
 
 If a team only needs different param values and no rules of its own, it doesn't need a policy file at all. The platform writes one policy that composes the guardrails and the approvals and passes its own params through:

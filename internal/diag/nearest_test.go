@@ -39,3 +39,24 @@ func TestNearest(t *testing.T) {
 		})
 	}
 }
+
+func TestDistance(t *testing.T) {
+	tests := []struct {
+		a, b string
+		want int
+	}{
+		{"tier", "tier", 0},
+		{"Tier", "tier", 0},
+		{"teir", "tier", 1},
+		{"tie", "tier", 1},
+		{"tiers", "tier", 1},
+		{"tyer", "tier", 1},
+		{"", "tier", 4},
+		{"soak", "tier", 4},
+	}
+	for _, tt := range tests {
+		if got := Distance(tt.a, tt.b); got != tt.want {
+			t.Errorf("Distance(%q, %q) = %d, want %d", tt.a, tt.b, got, tt.want)
+		}
+	}
+}

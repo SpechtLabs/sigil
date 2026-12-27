@@ -1,0 +1,55 @@
+warn similar-reason (arms)
+arms.sigil:5:26: warning: reason pined is one edit away from pinned, which route declares [similar-reason]
+  |
+5 |   "sol" => route(reason: pined, target: "bedrock")
+  |                          ^^^^^
+  = help: did you mean `pinned`? route takes any reason, so a misspelled one compiles as a reason of its own, which ranks below every reason route declares
+
+warn similar-reason (arms)
+arms.sigil:8:19: warning: reason quota_lefts is one edit away from quota_left, a reason of route on line 6 [similar-reason]
+  |
+8 |     route(reason: quota_lefts, target: "azure")
+  |                   ^^^^^^^^^^^
+  = help: did you mean `quota_left`? route takes any reason, so a misspelled one compiles as a reason of its own
+
+warn similar-reason (routes)
+routes.sigil:6:17: warning: reason pined is one edit away from pinned, which route declares [similar-reason]
+  |
+6 |   route(reason: pined, target: "azure")
+  |                 ^^^^^
+  = help: did you mean `pinned`? route takes any reason, so a misspelled one compiles as a reason of its own, which ranks below every reason route declares
+
+warn similar-reason (routes)
+routes.sigil:16:17: warning: reason fill_bedrok_quota is one edit away from fill_bedrock_quota, a reason of route on line 10 [similar-reason]
+   |
+16 |   route(reason: fill_bedrok_quota, target: "bedrock")
+   |                 ^^^^^^^^^^^^^^^^^
+   = help: did you mean `fill_bedrock_quota`? route takes any reason, so a misspelled one compiles as a reason of its own
+
+warn similar-reason (routes)
+routes.sigil:29:17: warning: reason data_residnecy is one edit away from data_residency, a reason of route on line 25 [similar-reason]
+   |
+29 |   route(reason: data_residnecy, target: "eu")
+   |                 ^^^^^^^^^^^^^^
+   = help: did you mean `data_residency`? route takes any reason, so a misspelled one compiles as a reason of its own
+
+warn similar-reason (routes)
+routes.sigil:33:17: warning: reason Data_Residency is one edit away from data_residency, a reason of route on line 25 [similar-reason]
+   |
+33 |   route(reason: Data_Residency, target: "eu")
+   |                 ^^^^^^^^^^^^^^
+   = help: did you mean `data_residency`? route takes any reason, so a misspelled one compiles as a reason of its own
+
+warn similar-reason (routes)
+routes.sigil:37:24: warning: reason fill_bedrock_quotas is one edit away from fill_bedrock_quota, a reason of route on line 10 [similar-reason]
+   |
+37 | assert("stored", route.fill_bedrock_quotas not in outcome or tenant == "bank")
+   |                        ^^^^^^^^^^^^^^^^^^^
+   = help: did you mean `fill_bedrock_quota`? route takes any reason, so a misspelled one compiles as a reason of its own
+
+warn similar-reason (routes)
+routes.sigil:38:48: warning: reason fil_bedrock_quota is one edit away from fill_bedrock_quota, a reason of route on line 10 [similar-reason]
+   |
+38 | assert("narrowed", not (any r in outcome.route.fil_bedrock_quota: r.target == "azure"))
+   |                                                ^^^^^^^^^^^^^^^^^
+   = help: did you mean `fill_bedrock_quota`? route takes any reason, so a misspelled one compiles as a reason of its own

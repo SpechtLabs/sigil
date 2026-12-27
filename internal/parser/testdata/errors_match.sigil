@@ -1,0 +1,32 @@
+// What the parser says about a broken match, and how it carries on.
+policy broken.arms: Route@1
+
+match model.name {
+}
+
+match model.name {
+  => route(reason: a)
+  "x" route(reason: b)
+  "y" => route(reason: c)
+  "z" and true => route(reason: d)
+  like "q-*" =>
+  "w" => let x = 1
+  when true => route(reason: e)
+  "v" if => route(reason: f)
+  "u" => route(reason: g)
+}
+
+match model.name
+  "x" => route(reason: h)
+
+when true {
+  route(reason: still_parsed)
+}
+
+match model.name {
+  "x" => route(reason: i)
+
+policy next.doc: Route@1
+
+let match = 1
+let if = 2

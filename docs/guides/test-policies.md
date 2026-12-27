@@ -68,6 +68,8 @@ cases:
 
 The case passes only if the outcome holds exactly those entries. `outcome: []` expects nothing to fire.
 
+When the host acts on the order of the outcome, for example by trying the grants or routes one after the other, write `outcome_in_order` instead of `outcome`. The case then also fails when the entries come in another order, and the failure names the first position that differs. The order is the kind's: decisions in the order the kind declares them, then by reason rank, then by where the rules are in the files. See [Outcomes in order](/reference/test-files/#outcomes-in-order).
+
 A case can't expect a conflict. Test one from Go, as [Test a conflict](#test-a-conflict) shows.
 
 ## Run them with sigil test

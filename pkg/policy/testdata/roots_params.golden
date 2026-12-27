@@ -1,0 +1,12 @@
+== compile the roots of DeployApproval ==
+policies.sigil:5:1 (deploy.soak): error: param `min_soak` of root deploy.soak has no value
+  |
+5 | param min_soak: duration
+  | ^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: every policy no other policy invokes is a root, compiled with no arguments; give the param a default, bind it with policy.Params{"min_soak": ...}, or invoke deploy.soak from another policy
+
+policies.sigil:15:1 (payments.production): error: param `team` of root payments.production has no value
+   |
+15 | param team: string
+   | ^^^^^^^^^^^^^^^^^^
+   = help: every policy no other policy invokes is a root, compiled with no arguments; give the param a default, bind it with policy.Params{"team": ...}, or invoke payments.production from another policy

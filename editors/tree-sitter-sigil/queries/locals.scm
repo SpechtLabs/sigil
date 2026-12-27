@@ -1,5 +1,5 @@
 ; Scopes. Every document is a namespace of its own; a rule body scopes the
-; lets in it, and a quantifier or a filter its variable.
+; lets in it, and a quantifier, a filter or a collect its variable.
 
 [
   (policy_document)
@@ -8,6 +8,7 @@
   (block)
   (quantifier_expression)
   (filter_expression)
+  (collect_expression)
 ] @local.scope
 
 ; Definitions
@@ -54,6 +55,9 @@
   variable: (identifier) @local.definition.parameter)
 
 (filter_expression
+  variable: (identifier) @local.definition.parameter)
+
+(collect_expression
   variable: (identifier) @local.definition.parameter)
 
 ; References

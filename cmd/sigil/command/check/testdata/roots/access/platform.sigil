@@ -1,0 +1,7 @@
+policy access.platform: Grant@1
+
+use gateway.names.{platform_team}
+
+when team == platform_team {
+  write(reason: platform)
+}

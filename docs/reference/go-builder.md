@@ -185,11 +185,12 @@ func Arg[T any](name string, x Expr[T]) Argument
 | `p.Invoke(build.Extern("deploy.guardrails"), build.Arg("min_soak", minSoak))` | `guardrails(min_soak: min_soak)`, and `use deploy.guardrails` |
 | `p.Comment("Owners review their own services.")` | `// Owners review their own services.` before the next statement |
 
-- `Decide` takes the decision and reason from a [reason handle](/reference/go-api/#decisions-and-reasons). A misspelled reason panics at the handle, not here. A `reason` argument is an error.
+- `Decide` takes the decision and reason from a [reason handle](/reference/go-api/#decisions-and-reasons). A misspelled reason panics at the handle, not here. A `reason` argument is an error. On a decision with an [open reason list](/reference/kind-files/#open-reason-lists), `deploy.Route.OpenReason("fill_bedrock_quota")` names a reason the policy declares.
 - `Arg` names a payload field or an invoked policy's param. A name given twice is an error.
 - Invocation arguments are constants and the invoking policy's own params, as in [Policy invocation](/reference/policy-files/#policy-invocation).
 - A `Comment` text of several lines, split at `\r\n`, `\r` and `\n`, renders as several comment lines. On a module with no statement after it, the comment ends the file.
 - A zero `policy.Outcome` and a nil `Invoke` target are errors.
+- There's no builder for a [`match`](/reference/policy-files/#match). [`Raw`](#inputs-and-literals) splices an expression, not a statement, so it can't write one either. Build the cases as `When` rules whose conditions exclude each other, or write that policy by hand and import it as an [`Extern`](#document-types).
 
 A policy built from these:
 
@@ -309,7 +310,7 @@ deploy/empty.sigil:3:16: error: cannot infer the type of `[]`
   = go: vocabulary.go:71: build.Pub
 ```
 
-No literal, an error when the document renders: a `time.Time`, an optional, a struct, a duration with a remainder below a millisecond, and a float that isn't finite.
+No literal, an error when the document renders: a `time.Time`, an optional, a struct, a duration with a remainder below a millisecond, and a float that isn't finite. A struct is built from its fields with [`Struct`](#struct-values).
 
 ```text
 vocabulary.go:75: build.Lit: timestamp has no literal: a timestamp comes from input only
@@ -361,6 +362,7 @@ Functions, where a method can't express the types:
 func Any[E any](name string, xs Expr[[]E], body func(e *E) Expr[bool]) Expr[bool]
 func All[E any](name string, xs Expr[[]E], body func(e *E) Expr[bool]) Expr[bool]
 func Filter[E any](name string, xs Expr[[]E], body func(e *E) Expr[bool]) Expr[[]E]
+func Collect[E, R any](name string, xs Expr[[]E], value func(e *E) Expr[R]) Expr[[]R]
 ```
 
 | Call | Renders |
@@ -368,9 +370,28 @@ func Filter[E any](name string, xs Expr[[]E], body func(e *E) Expr[bool]) Expr[[
 | `build.Any("r", roles, func(r *string) build.Expr[bool] { return build.Field(r).Like("sre-*") })` | `any r in actor.roles: r like "sre-*"` |
 | `build.All("c", commits, func(c *Commit) build.Expr[bool] { return build.In(build.Field(&c.Author), teams) })` | `all c in release.commits: c.author in actor.teams` |
 | `build.Filter("r", roles, func(r *string) build.Expr[bool] { return build.Field(r).Like("sre-*") })` | `filter r in actor.roles: r like "sre-*"` |
+| `build.Collect("c", commits, func(c *Commit) build.Expr[string] { return build.Field(&c.Author) })` | `collect c in release.commits: c.author` |
 
 - `body` gets a fresh `*E`, allocated like the input shadow. `build.Field(e)` is the variable, `build.Field(&e.Name)` a field of it.
 - The variable is valid only inside `body`. A variable name that isn't an identifier, or a nil `body`, is an error.
+- `Collect`'s `value` is the element of the list it builds, of any one type, a [struct value](#struct-values) among them.
+
+### Struct values
+
+```go
+func Struct[S any](fields ...Argument) Expr[S]
+```
+
+| Call | Renders |
+| --- | --- |
+| `build.Struct[Step](build.Arg("upstream", build.Lit("bedrock")), build.Arg("until", build.Lit(80)))` | `Step(upstream: "bedrock", until: 80)` |
+
+- `S` is a Go struct type the kind's input or a payload holds. The rendered name is the one the kind gives it, and each field is an [`Arg`](#statements) named as its `policy` tag names it.
+- A field of an optional type may be left out, which makes it absent. When it's given, it takes a value of its element type.
+- An `S` the kind doesn't hold, a field name that isn't an identifier, a field given twice and a field the type doesn't have are errors when the document renders.
+- A field that's missing or of another type is reported by [`Check`](#output).
+- A struct value that doesn't fit on its line puts one field per line, with a trailing comma.
+- The rules are under [Struct values](/reference/expressions/#struct-values).
 
 ### Host functions
 
@@ -498,6 +519,7 @@ func Check[In any](k *policy.Kind[In], base fs.FS, docs ...Doc) error
 - `Write` never removes a file. A document that was renamed or dropped leaves its old file behind, which `Diff` doesn't see.
 - `Check`: `base` holds the documents written by hand and may be nil. A rendered document replaces a file of `base` at the same path. Modules are checked like policies, so a module needs no policy that imports it. Lints don't run.
 - `Check`: a document built for another kind than `k` is an error.
+- `Check`: `base` may hold documents of other kinds, as [a bundle does](/reference/bundles/#one-bundle-many-kinds). `Check` passes over them, checks the ones written against `k` and the modules without a kind, and still counts their names, so a rendered document can't take one.
 
 ### `DriftError`
 
@@ -633,7 +655,8 @@ vocabulary.go:63: build.Module: deploy/env.sigil and Deploy/env.sigil render to 
 | [`Block`, `Argument`, `Arg`, `When`, `Assert`, `Decide`, `Invoke`, `Comment`](#statements) | Rules, asserts, decisions, invocations and comments |
 | [`Expr`, `Value`, `Field`, `Opt`, `OptPtr`, `Lit`, `List`, `Raw`](#inputs-and-literals) | Typed expressions, inputs and literals |
 | [`Eq`, `NotEq`, `Lt`, `Le`, `Gt`, `Ge`, `Within`, `Like`, `Matches`, `Add`, `Sub`, `And`, `Or`, `Xor`, `Not`, `In`, `NotIn`, `AllIn`, `AnyIn`, `OneIn`, `ExclusiveIn`, `Index`, `Get`, `HasKey`, `HasAll`, `Coalesce`, `Present`, `Neg`, `TimeAdd`, `TimeSub`, `TimeDiff`, `Sel`](#operators) | Operators |
-| [`Any`, `All`, `Filter`](#binders) | Quantifiers and filters |
+| [`Any`, `All`, `Filter`, `Collect`](#binders) | Quantifiers, filters and collects |
+| [`Struct`](#struct-values) | A value of a struct type of the kind |
 | [`Call`, `Func1`, `Func2`, `Func3`](#host-functions) | Host function calls |
 | [`Ref`](#imports) | A pub let of another document, with its generated import |
 | [`FS`, `Write`, `Diff`, `Check`](#output) | Render, write, compare and type-check documents |

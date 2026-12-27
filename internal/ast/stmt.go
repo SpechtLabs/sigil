@@ -76,10 +76,11 @@ type PolicyDoc struct {
 	Span
 }
 
-// ModuleDoc is `module name: Kind@N` followed by imports and lets.
+// ModuleDoc is `module name: Kind@N` followed by imports and lets, or
+// `module name` for a module without a kind.
 type ModuleDoc struct {
 	Name *PolicyName
-	Kind *Ident  // the kind named after `:`
+	Kind *Ident  // the kind named after `:`; nil for a module without a kind
 	Pin  *IntLit // the kind version after `@`; nil when the header has none
 	Uses []*UseStmt
 	Lets []*LetStmt
@@ -137,6 +138,53 @@ type WhenStmt struct {
 	Cond Expr
 	Body []Stmt
 	Span
+}
+
+// MatchStmt is `match subject { arms }`. The arms are tried in source
+// order and the first one that fits is the only one whose body applies,
+// which makes a match the one place in a policy where order decides. The
+// span runs from `match` to just after `}`.
+type MatchStmt struct {
+	Subject Expr
+	Arms    []*MatchArm
+	Span
+}
+
+// MatchArm is one arm of a match: `pattern => body`, optionally with a
+// guard, `pattern if cond => body`. A pattern is an operand compared with
+// the subject for equality, `"prod"`, or an operator and its right
+// operand, `like "claude-*"` or `in allowed`, or the wildcard `_`, which
+// fits every subject. Test is the comparison the pattern stands for, with
+// the match's subject as its left operand; every arm of a match shares
+// that subject node. The body is one constructor, invocation or assert,
+// or a braced list of the statements a `when` body holds. The span runs
+// from the pattern to the end of the body.
+type MatchArm struct {
+	Pattern Expr        // the pattern's operand; nil for the wildcard
+	Wild    *Ident      // the `_` of a wildcard arm; nil otherwise
+	Test    *BinaryExpr // subject, operator and Pattern; nil for the wildcard
+	Guard   Expr        // the condition after `if`; nil without one
+	Body    []Stmt
+	Span
+	Bare  bool // the pattern has no operator and compares for equality
+	Block bool // the body is written in braces
+}
+
+// Nested returns the statements a statement holds in its body: those of
+// a `when`, and those of every arm of a match, in source order. Other
+// statements hold none.
+func Nested(s Stmt) []Stmt {
+	switch s := s.(type) {
+	case *WhenStmt:
+		return s.Body
+	case *MatchStmt:
+		var out []Stmt
+		for _, arm := range s.Arms {
+			out = append(out, arm.Body...)
+		}
+		return out
+	}
+	return nil
 }
 
 // AssertStmt is `assert("reason", cond)`. The span runs from `assert` to
@@ -233,13 +281,16 @@ type EnumDecl struct {
 
 // DecisionDecl is `decision name { reason: a | b  field: type = default }`:
 // the reason's inline values and the payload fields, in any order in the
-// source. Legacy marks the old form `decision name(fields) { reasons }`,
-// which the parser still reads so that `sigil fmt` can rewrite it and the
-// kind loader can reject it with the rewrite as help.
+// source. A reason list that ends in `any`, or is `any` alone, is open:
+// policies may construct the decision with reasons of their own. Legacy
+// marks the old form `decision name(fields) { reasons }`, which the parser
+// still reads so that `sigil fmt` can rewrite it and the kind loader can
+// reject it with the rewrite as help.
 type DecisionDecl struct {
 	Name       *Ident
 	ReasonName *Ident   // the `reason` field's name; nil in the legacy form
-	Reasons    []*Ident // the values after `reason:`, or the legacy reason block
+	Reasons    []*Ident // the values after `reason:`, or the legacy reason block, without a closing `any`
+	Open       *Ident   // the `any` that ends an open reason list; nil for a closed one
 	Fields     []*Field // the payload fields, in declaration order
 	Span
 	Legacy bool
@@ -328,6 +379,7 @@ func (*UseStmt) stmtNode()    {}
 func (*ParamStmt) stmtNode()  {}
 func (*LetStmt) stmtNode()    {}
 func (*WhenStmt) stmtNode()   {}
+func (*MatchStmt) stmtNode()  {}
 func (*AssertStmt) stmtNode() {}
 func (*CallStmt) stmtNode()   {}
 

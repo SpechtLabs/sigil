@@ -1,0 +1,18 @@
+// A module without a kind keeps its header as written.
+module gateway.names
+
+use gateway.limits.{min_soak, max_soak}
+
+pub let platform_team = "platform" // the team
+let soak = min_soak
+
+---
+
+module gateway.limits
+
+pub let min_soak = 24h
+pub let max_soak = 7d
+
+---
+
+module gateway.empty

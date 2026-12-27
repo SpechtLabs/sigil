@@ -1,0 +1,7 @@
+roots: Gates
+cases:
+  - name: nothing runs
+    input: {soak: 2h}
+    expect:
+      decision: deny
+      reason: soak_too_short

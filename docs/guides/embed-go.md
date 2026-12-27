@@ -202,6 +202,8 @@ func loadTeams() (*policy.Policy[Input], error) {
 
 [Policies in a ConfigMap](/guides/configmaps/) walks through that setup, and [Trusted sources](/reference/bundles/#trusted-sources) has the rules. Why it's needed: [Why required policies need a trusted source](/understanding/bundles/#why-required-policies-need-a-trusted-source).
 
+To evaluate every policy of the kind together instead of one named root, use [`Deploy.LoadRoots`](/reference/go-api/#loadroots); see [Load all team policies together](/guides/team-policies/#load-all-team-policies-together). A host with several kinds reads the files once with [`policy.ReadBundle`](/reference/go-api/#readbundle) and loads each kind from the result.
+
 To bind the root's params from Go instead of from a team file, pass `policy.Params`; see [Bind params from Go instead](/guides/team-policies/#bind-params-from-go-instead). To compile a single source string, for example in a test, use `Deploy.Compile(src, "payments.production", opts...)`, which takes the same options.
 
 ## Evaluate and act on the result

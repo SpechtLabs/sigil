@@ -2,6 +2,7 @@ package ast
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -60,7 +61,11 @@ func (d *dumper) doc(doc Doc) {
 		}
 		d.indent--
 	case *ModuleDoc:
-		d.linef("module %s: %s%s %s", doc.Name, doc.Kind.Name, pin(doc.Pin), spanOf(doc))
+		if doc.Kind == nil {
+			d.linef("module %s %s", doc.Name, spanOf(doc))
+		} else {
+			d.linef("module %s: %s%s %s", doc.Name, doc.Kind.Name, pin(doc.Pin), spanOf(doc))
+		}
 		d.indent++
 		for _, u := range doc.Uses {
 			d.use(u)
@@ -143,6 +148,14 @@ func (d *dumper) stmt(s Stmt) {
 		}
 		d.indent--
 		d.linef("}")
+	case *MatchStmt:
+		d.linef("match %s { %s", Sprint(s.Subject), spanOf(s))
+		d.indent++
+		for _, arm := range s.Arms {
+			d.arm(arm)
+		}
+		d.indent--
+		d.linef("}")
 	case *AssertStmt:
 		d.linef("assert(%s, %s) %s", s.Reason.Text, Sprint(s.Cond), spanOf(s))
 	case *CallStmt:
@@ -150,6 +163,39 @@ func (d *dumper) stmt(s Stmt) {
 	default:
 		d.linef("<%T>", s)
 	}
+}
+
+// arm prints one arm of a match: its pattern as written, its guard and
+// its body.
+func (d *dumper) arm(arm *MatchArm) {
+	if arm == nil {
+		return
+	}
+	d.linef("%s => { %s", ArmString(arm), spanOf(arm))
+	d.indent++
+	for _, inner := range arm.Body {
+		d.stmt(inner)
+	}
+	d.indent--
+	d.linef("}")
+}
+
+// ArmString renders an arm's pattern and guard as written, without the
+// subject: `like "claude-*"`, `"prod" if actor.on_call` or `_`.
+func ArmString(arm *MatchArm) string {
+	var b strings.Builder
+	switch {
+	case arm.Wild != nil:
+		b.WriteString(arm.Wild.Name)
+	case arm.Bare:
+		b.WriteString(Sprint(arm.Pattern))
+	case arm.Test != nil:
+		b.WriteString(arm.Test.Op.String() + " " + Sprint(arm.Pattern))
+	}
+	if arm.Guard != nil {
+		b.WriteString(" if " + Sprint(arm.Guard))
+	}
+	return b.String()
 }
 
 func callString(c *CallStmt) string {
@@ -199,7 +245,11 @@ func (d *dumper) decl(decl Decl) {
 		}
 		d.linef("%sdecision %s { %s", legacy, decl.Name.Name, spanOf(decl))
 		d.indent++
-		d.linef("reason: %s", alternatives(decl.Reasons))
+		reasons := decl.Reasons
+		if decl.Open != nil {
+			reasons = append(slices.Clip(reasons), decl.Open)
+		}
+		d.linef("reason: %s", alternatives(reasons))
 		for _, f := range decl.Fields {
 			d.linef("%s", fieldString(f))
 		}

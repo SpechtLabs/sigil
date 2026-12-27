@@ -445,6 +445,18 @@ func (c *collector) stmt(s ast.Stmt) {
 		for _, b := range s.Body {
 			c.stmt(b)
 		}
+	case *ast.MatchStmt:
+		c.add("match_statement", s)
+		c.expr(s.Subject)
+		for _, arm := range s.Arms {
+			// An arm's Test is the comparison its pattern stands for, which
+			// isn't written, so only the pattern and the guard have spans.
+			c.add("match_arm", arm)
+			c.expr(arm.Pattern, arm.Guard)
+			for _, b := range arm.Body {
+				c.stmt(b)
+			}
+		}
 	case *ast.AssertStmt:
 		c.add("assert_statement", s)
 		c.expr(s.Cond)
@@ -531,7 +543,7 @@ func (c *collector) expr(xs ...ast.Expr) {
 // exprKind returns tree-sitter's name for a composite expression, or ""
 // for a name or a literal, whose spans can't disagree.
 func exprKind(x ast.Expr) string {
-	switch x.(type) {
+	switch x := x.(type) {
 	case *ast.BinaryExpr:
 		return "binary_expression"
 	case *ast.UnaryExpr:
@@ -539,6 +551,9 @@ func exprKind(x ast.Expr) string {
 	case *ast.QuantExpr:
 		return "quantifier_expression"
 	case *ast.FilterExpr:
+		if x.Each {
+			return "collect_expression"
+		}
 		return "filter_expression"
 	case *ast.SelectorExpr:
 		return "selector_expression"
@@ -546,6 +561,8 @@ func exprKind(x ast.Expr) string {
 		return "index_expression"
 	case *ast.CallExpr:
 		return "call_expression"
+	case *ast.StructLit:
+		return "struct_expression"
 	case *ast.ParenExpr:
 		return "parenthesized_expression"
 	case *ast.ListLit:
@@ -599,13 +616,14 @@ func treeSpans(t *testing.T, cli, lib, listFile string) map[string][]span {
 	kinds := map[string]bool{}
 	for _, k := range []string{
 		"policy_document", "module_document", "kind_document",
-		"use_statement", "param_statement", "let_statement", "when_statement", "assert_statement", "call",
+		"use_statement", "param_statement", "let_statement", "when_statement", "match_statement", "match_arm",
+		"assert_statement", "call",
 		"enum_declaration", "type_declaration", "input_declaration", "function_declaration",
 		"decision_declaration", "precedence_declaration", "exclusive_declaration",
 		"collect_declaration", "default_declaration", "conflict_declaration",
 		"optional_type", "list_type", "map_type",
-		"binary_expression", "unary_expression", "quantifier_expression", "filter_expression",
-		"selector_expression", "index_expression", "call_expression", "parenthesized_expression",
+		"binary_expression", "unary_expression", "quantifier_expression", "filter_expression", "collect_expression",
+		"selector_expression", "index_expression", "call_expression", "struct_expression", "parenthesized_expression",
 		"list_literal", "map_literal",
 	} {
 		kinds[k] = true

@@ -91,9 +91,9 @@ func (s *Scope) Keep(errs diag.ErrorList) diag.ErrorList {
 }
 
 // Bundle returns the bundle g's policies compile in: g's own for a scope
-// of every document, or else one holding only g's documents in scope. A
-// compile fails on any error in its bundle, so without it an error
-// outside the scope would stop the policies in scope from compiling.
+// of every document, or else one holding only g's documents in scope and
+// the modules without a kind among them, so a tool that reads the bundle
+// it compiled in finds the scope's documents and no others.
 func (s *Scope) Bundle(g *Group) *bundle.Bundle {
 	if s.docs == nil {
 		return g.Bundle
@@ -103,14 +103,18 @@ func (s *Scope) Bundle(g *Group) *bundle.Bundle {
 	}
 	var names []string
 	for name := range s.docs {
-		if s.p.Group(name) == g {
+		if s.p.Group(name) == g || s.p.shared[name] {
 			names = append(names, name)
 		}
 	}
 	sort.Strings(names)
 	var own, trusted []*bundle.Document
 	for _, name := range names {
-		if d := g.Bundle.Document(name); d.Trusted {
+		d := g.Bundle.Document(name)
+		if d == nil {
+			continue
+		}
+		if d.Trusted {
 			trusted = append(trusted, d)
 		} else {
 			own = append(own, d)

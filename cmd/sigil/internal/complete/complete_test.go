@@ -37,6 +37,8 @@ func TestPolicies(t *testing.T) {
 		"teams/checkout.sigil": "policy checkout.production: DeployApproval@1\n---\nmodule checkout.common: DeployApproval@1\n",
 		"platform/guard.sigil": "policy deploy.guardrails: DeployApproval@1\n",
 		"notes.txt":            "policy not.read: DeployApproval@1\n",
+		// A kind only a module names isn't one whose roots a host loads.
+		"access/words.sigil": "module access.words: Words@1\n---\nmodule access.names\n",
 	}
 	for name, src := range files {
 		if err := os.MkdirAll(filepath.Join(dir, filepath.Dir(name)), 0o755); err != nil {
@@ -66,6 +68,10 @@ func TestPolicies(t *testing.T) {
 		{name: "policy leaves out trusted files", fn: complete.Policies, args: []string{dir}, trusted: []string{platform}, want: []string{"checkout.production", "payments.production"}},
 		{name: "policy in the current directory", fn: complete.Policies, inDir: true, want: []string{"checkout.production", "deploy.guardrails", "payments.production"}},
 		{name: "policy skips stdin and unreadable paths", fn: complete.Policies, args: []string{"-", filepath.Join(dir, "nope")}},
+		{name: "kinds", fn: complete.Kinds, args: []string{dir}, want: []string{"DeployApproval"}},
+		{name: "kinds with a prefix", fn: complete.Kinds, args: []string{dir}, prefix: "Dep", want: []string{"DeployApproval"}},
+		{name: "kinds with a prefix none has", fn: complete.Kinds, args: []string{dir}, prefix: "W"},
+		{name: "kinds leave out trusted files", fn: complete.Kinds, args: []string{platform}, trusted: []string{platform}},
 		{name: "require from trusted", fn: complete.Required, args: []string{dir}, trusted: []string{platform}, want: []string{"deploy.guardrails"}},
 		{name: "require without trusted", fn: complete.Required, args: []string{filepath.Join(dir, "platform", "guard.sigil"), "-"}, want: []string{"deploy.guardrails"}},
 	}

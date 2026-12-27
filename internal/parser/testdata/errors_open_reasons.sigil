@@ -1,0 +1,21 @@
+kind Broken version 1
+
+decision first { reason: any | pinned }
+decision middle { reason: pinned | any | fallback }
+decision twice { reason: any | any }
+decision commas { reason: pinned, any }
+decision defaulted { reason: any = pinned }
+decision trailing { reason: any | }
+decision legacy {
+  pinned any
+}
+
+collect all
+
+---
+
+policy p: Broken@1
+
+when x { deny(reason: any) }
+when x { deny(target: "a", reason: any, detail: "b") }
+when x { deny(reason: any r in xs: r == 1) }

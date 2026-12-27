@@ -18,6 +18,8 @@ import (
 // of closures over a Frame, with every invoked policy instantiated
 // inside it, and what's needed to resolve the candidates they produce
 // into an outcome by the rules at https://sigil.specht-labs.de/reference/evaluation/.
+// From [CompileRoots] it's the union of several roots instead, which
+// evaluates as a root that invokes each of them at its top level.
 //
 // A Policy is immutable once compiled and safe for concurrent use; every
 // evaluation gets its own frames.
@@ -27,10 +29,12 @@ type Policy struct {
 	def      *Candidate // the kind's default, nil for a collecting kind without one
 	conflict *Candidate // the kind's conflict outcome, nil when it declares none
 	ranks    map[string]int
-	Name     string // the root document's name
-	File     string // the file the root document is in
-	nframes  int    // frame slots assigned to instances at compile time
+	Name     string   // the root document's name, or the name a union was compiled under
+	File     string   // the file the root document is in; empty for a union
+	Roots    []string // the root documents' names: one, or a union's in the order compiled
+	nframes  int      // frame slots assigned to instances at compile time
 	static   bool
+	union    bool // compiled by CompileRoots: the root instance only invokes the roots
 }
 
 // Outcome is the result of one evaluation. Candidates is every
@@ -180,6 +184,9 @@ func (p *Policy) evaluate(ctx context.Context, input any) (*Outcome, error) {
 		}
 		if a.rrank != b.rrank {
 			return stdcmp.Compare(a.rrank, b.rrank)
+		}
+		if a.root != b.root {
+			return stdcmp.Compare(a.root, b.root)
 		}
 		return compareAt(a.Chain, a.Pos, b.Chain, b.Pos)
 	})
@@ -409,6 +416,9 @@ func (r *run) check(f *Frame, a *Assert) {
 // file set on every runtime error.
 func (r *run) failures() []Failure {
 	slices.SortStableFunc(r.failed, func(a, b Failure) int {
+		if a.Assert.root != b.Assert.root {
+			return stdcmp.Compare(a.Assert.root, b.Assert.root)
+		}
 		return compareAt(a.Assert.Chain, a.Assert.Pos, b.Assert.Chain, b.Assert.Pos)
 	})
 	for _, fl := range r.failed {
@@ -535,11 +545,19 @@ func (p *Policy) Asserts() []*Assert {
 
 // Instances returns the names of every document the policy compiled
 // in, the root first: the invoked policies and the imported documents.
+// A union has no root document, so its roots come first instead.
 func (p *Policy) Instances() []string {
 	c := &collector{seen: map[string]bool{p.root.name: true}, names: []string{p.root.name}}
+	if p.union {
+		c = &collector{seen: map[string]bool{}}
+	}
 	c.visit(p.root)
 	return c.names
 }
+
+// Union reports whether the policy is the union of a kind's roots, from
+// [CompileRoots], rather than one root document.
+func (p *Policy) Union() bool { return p.union }
 
 // collector gathers the documents reachable from an instance.
 type collector struct {

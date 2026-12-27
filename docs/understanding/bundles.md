@@ -5,7 +5,7 @@ createTime: 2026/09/29 12:00:00
 permalink: /understanding/bundles/
 ---
 
-A host doesn't load a policy file. It loads a _bundle_: every document in every file it's given, indexed by the name in each document's header, and then compiles the root policy it names. That choice makes policies easy to ship in whatever container a platform already has, a Git repository, an `embed.FS` or a Kubernetes ConfigMap. It also means a name, not a path, decides which document a `use` gets, and that has consequences for who can be trusted to write what.
+A host doesn't load a policy file. It loads a _bundle_: every document in every file it's given, indexed by the name in each document's header, and then compiles the root policy it names, or every root of a kind. That choice makes policies easy to ship in whatever container a platform already has, a Git repository, an `embed.FS` or a Kubernetes ConfigMap. It also means a name, not a path, decides which document a `use` gets, and that has consequences for who can be trusted to write what.
 
 The rules are in [Bundles](/reference/bundles/). The setup for a Kubernetes service is in [Policies in a ConfigMap](/guides/configmaps/).
 
@@ -15,11 +15,25 @@ A ConfigMap is a flat map from keys to strings, and a key can't contain `/`. A r
 
 So Sigil resolves `use deploy.common` by the name in each document's header. The loader reads every document in every file it's given and indexes them by name. Whether the documents arrive as one file per policy, one key per team or one key for everything, they resolve the same way, and the host names the root, so one ConfigMap can serve many policies. A repository can still keep each document at the path its name spells, which helps readers and lets CODEOWNERS map to namespaces. That's a convention a lint can check, not something the loader relies on; see [`path-matches-name` is a review aid](#path-matches-name-is-a-review-aid).
 
-## Why a bundle loads as a whole
+## Why a load checks only what its roots reach
 
-A syntax error in any document fails the load, even in a document the root never uses, and so does a name defined twice. The obvious alternative is to load only what the root reaches, following its imports and invocations and ignoring the rest. That would let a healthy team policy load next to a broken one. It would also make the answer to "does this bundle load?" depend on which root a host asks for, so a document could sit broken in a shared bundle, unnoticed, until the day some host named a root that reaches it. Loading as a whole keeps the answer simple: a bundle loads or it doesn't, for every root. It also gives CI one thing to check. `sigil check` compiles every policy in the bundle, including ones nothing imports, so a broken document fails the pull request instead of a host's `Load` later.
+A load checks its roots and the documents they reach through `use`, and nothing else. An error in a document no root uses doesn't fail the load, and neither does an error in a policy of another kind.
 
-The price is paid at run time, in a bundle several teams share: one team's typo fails the reload for every team. A host absorbs that by keeping the last policy that loaded and alerting on the failure, and per-team keys keep each team's mistakes out of other teams' review diffs, even though the load still fails as a whole. [Reload without an outage](/guides/configmaps/#reload-without-an-outage) shows the setup.
+Sigil used to load a bundle as a whole: a syntax error anywhere failed every load. That kept one answer to "does this bundle load?", for every root. The price was paid at run time. One team's typo failed the reload for every team, and in a host with several kinds, a broken access policy stopped a new deploy policy from going live, although the two share nothing. A host could only work around that by splitting its bundle into one directory per kind, which also split the names the kinds share.
+
+So the question a host asks became narrower: does what this kind evaluates check? The scope is exactly the documents whose rules and lets can reach an evaluation. Everything outside it can't change a decision, so it can't make one wrong. With [`LoadRoots`](/reference/go-api/#loadroots) the scope is every policy of the kind, so within a kind a broken team policy still fails the load. That's deliberate: leaving a team's policy out without a word would drop its denies and its asserts, which is worse than keeping yesterday's policy for everyone.
+
+Two things still fail every load. Text outside every document, such as a header that doesn't parse, belongs to no kind the loader could name, and it might have been a deny rule for any of them. A kind document that differs from the host's kind fails that kind's loads. And a name defined twice fails every load that reaches the name, whichever kinds the two documents name: a name has one definition in a bundle, or `use` would mean different things to different kinds.
+
+What the narrower scope gives up is the single answer. A document can sit broken in a shared bundle until some root reaches it. CI closes that gap: `sigil check` without `--policy` checks every document and compiles every policy, including ones nothing imports, so a broken document fails the pull request instead of surfacing in a host later. A host that reads its bundle with [`ReadBundle`](/reference/go-api/#readbundle) calls `CheckKinds` too, since a policy whose header misspells its kind would otherwise take part in nothing.
+
+A host still keeps the last policy that loaded, now per kind, and alerts on the failure. [Reload without an outage](/guides/configmaps/#reload-without-an-outage) shows the setup.
+
+## Why a module can leave out its kind
+
+A document imports documents of its own kind, because a `let` that reads `release.soak` means nothing to a kind without a `release` input. That rule left no home for what two kinds do share: the platform team's name, a default limit, the list of regions. Each kind's policies had to repeat them, and the copies drifted.
+
+A module without a kind, `module gateway.names`, holds exactly that: constants built from literals and from other such modules. It reads no input and calls no host function, so it type-checks without a kind and means the same to every kind that imports it. Anything that needs an input belongs to a kind and stays in a module that names it.
 
 ## Why required policies need a trusted source
 

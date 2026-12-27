@@ -24,7 +24,9 @@ func FuzzEvalExpr(f *testing.F) {
 		f.Fatal(errs)
 	}
 	for _, src := range []string{"count + 1", "ratio - 0.5", "release.soak >= 1h", "release.parent?.author.name ?? \"nobody\"", "[1, 2][count]", "all x in service.counts: x > count", "filter x in service.counts: x > count", "actor.roles any in [\"admin\"]", `service.labels has "team"`, `service.name matches "a.*"`, `service.name like "*api"`, "[[]] in [[[]]]", "true or [1][9] == 0",
-		"-(1h - 90m) + 1ms", "0.1 + 0.2 - -0.0", "[-9223372036854775807 - 1]", `{"a": [1.5 - 0.25, -2.5]}`, "{1: 2h, -3: 0ms}", `[["x"], []]`} {
+		"-(1h - 90m) + 1ms", "0.1 + 0.2 - -0.0", "[-9223372036854775807 - 1]", `{"a": [1.5 - 0.25, -2.5]}`, "{1: 2h, -3: 0ms}", `[["x"], []]`,
+		"collect x in service.counts: x + count", "collect r in actor.roles: [r, service.name]", "collect x in (filter y in service.counts: y > count): [1][x]", `(collect t in actor.teams: Actor(name: t, teams: [], roles: [], regions: []).name) any in actor.roles`,
+		`Actor(name: "a", teams: [], roles: ["admin"], regions: []).roles == actor.roles`, `Actor(name: service.name, teams: actor.teams, roles: [], regions: [], ticket: "T-1").ticket ?? "none"`, `Commit(id: count, author: actor).author.name`, `[Commit(id: [1][count], author: actor)]`, `{Actor(name: "a", teams: [], roles: [], regions: []).name: count} has service.name`} {
 		f.Add(src, int64(0))
 	}
 	f.Fuzz(func(t *testing.T, src string, n int64) {

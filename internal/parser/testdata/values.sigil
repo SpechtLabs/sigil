@@ -1,0 +1,27 @@
+// Struct values and collect, alone and inside one another.
+policy gateway.pipeline: Route@1
+
+let empty = Usage()
+let step = Step(upstream: "bedrock", until: 80)
+let steps = [Step(upstream: "bedrock", until: 80), Step(upstream: "foundry")]
+let nested = Plan(first: Step(upstream: "bedrock"), rest: [], note: Note(text: "x").text)
+let names = collect s in steps: s.upstream
+let built = collect u in upstreams: Step(upstream: u, until: limits[u] ?? 100)
+let pairs = collect s in steps: [s.upstream, Step(upstream: "x").upstream]
+let deep = collect s in (filter t in steps: t.until > 0): collect u in upstreams: u == s.upstream
+let keyed = {Step(upstream: "a").upstream: 1, "b": 2}
+let broken = Step(
+  // A comment between fields.
+  upstream: "a-long-upstream-name-that-does-not-fit-on-one-line-with-the-others",
+  until: 80,
+)
+
+when model.name in {Step(upstream: "a").upstream: true} {
+  route(reason: fill_quota, via: collect s in steps: s.upstream)
+}
+
+match Step(upstream: model.name).upstream {
+  in (collect s in steps: s.upstream) if Step(upstream: "a") == step => route(reason: fill_quota, via: names)
+  Step(upstream: "x").upstream => deny(reason: blocked)
+  _ => route(reason: pipeline, steps: collect u in upstreams: Step(upstream: u))
+}

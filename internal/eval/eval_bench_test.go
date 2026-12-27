@@ -54,6 +54,26 @@ func BenchmarkEvalPolicy(b *testing.B) {
 	})
 }
 
+// BenchmarkEvalMatch measures a match of ten arms by where the arm that
+// fits stands: first, so no other pattern is compared, last, after nine
+// that don't fit, and none, where a wildcard after all ten takes the
+// subject. arms=100 is the same with a hundred arms and the last fitting.
+func BenchmarkEvalMatch(b *testing.B) {
+	for _, bc := range []struct {
+		name      string
+		arms, fit int
+	}{
+		{name: "arms=10/first", arms: 10, fit: 0},
+		{name: "arms=10/last", arms: 10, fit: 9},
+		{name: "arms=10/wildcard", arms: 10, fit: 10},
+		{name: "arms=100/last", arms: 100, fit: 99},
+	} {
+		b.Run(bc.name, func(b *testing.B) {
+			benchmarkEvalPolicy(b, benchtest.Match(bc.arms, bc.fit), true, 1)
+		})
+	}
+}
+
 // benchmarkEvalPolicy evaluates source compiled for a collecting or a
 // ranked kind, checking every evaluation yields top candidates.
 func benchmarkEvalPolicy(b *testing.B, source string, collect bool, top int) {

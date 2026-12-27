@@ -1,0 +1,27 @@
+policy no.header
+
+when true {
+  deny(reason: a)
+}
+
+---
+
+module no.colon DeployApproval
+
+---
+
+module pin.only@2
+
+---
+
+module holds.rules
+
+param limit: int = 3
+
+when true {
+  deny(reason: a)
+}
+
+---
+
+module same.line let a = 1

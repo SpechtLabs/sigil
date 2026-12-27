@@ -109,6 +109,38 @@ func TestField(t *testing.T) {
 			build.Let(m, "x", build.AllIn(build.Filter("c", build.Field(&in.Commits), func(c *Commit) build.Expr[bool] { return build.Field(&c.Signed) }), build.Field(&in.Commits)))
 			return 0
 		}},
+		{name: "collect", want: "let x = collect c in commits: c.author", build: func(m *build.ModuleDoc[Request], in *Request) int {
+			build.Let(m, "x", build.Collect("c", build.Field(&in.Commits), func(c *Commit) build.Expr[string] { return build.Field(&c.Author) }))
+			return 0
+		}},
+		{name: "collect as an operand", want: "let x = actor.name in (collect c in commits: c.author)", build: func(m *build.ModuleDoc[Request], in *Request) int {
+			build.Let(m, "x", build.In(build.Field(&in.Actor.Name), build.Collect("c", build.Field(&in.Commits), func(c *Commit) build.Expr[string] { return build.Field(&c.Author) })))
+			return 0
+		}},
+		{name: "collect of struct values over a filter", want: "let x = collect c in (filter c in commits: c.signed): Person(\n  name: c.author,\n  roles: [],\n  level: read,\n)", build: func(m *build.ModuleDoc[Request], in *Request) int {
+			signed := build.Filter("c", build.Field(&in.Commits), func(c *Commit) build.Expr[bool] { return build.Field(&c.Signed) })
+			build.Let(m, "x", build.Collect("c", signed, func(c *Commit) build.Expr[Person] {
+				return build.Struct[Person](build.Arg("name", build.Field(&c.Author)), build.Arg("roles", build.Lit([]string{})), build.Arg("level", build.Lit(LevelRead)))
+			}))
+			return 0
+		}},
+		{name: "collect variable named like a keyword", err: `variable "match" is a keyword`, build: func(m *build.ModuleDoc[Request], in *Request) int {
+			return line(build.Let(m, "x", build.Collect("match", build.Field(&in.Commits), func(c *Commit) build.Expr[string] { return build.Field(&c.Author) })))
+		}},
+		{name: "collect without a body", err: "the body function is nil", build: func(m *build.ModuleDoc[Request], in *Request) int {
+			return line(build.Let(m, "x", build.Collect[Commit, string]("c", build.Field(&in.Commits), nil)))
+		}},
+		{name: "collect variable outside its body", err: "isn't a field of the input or of a variable in scope", build: func(m *build.ModuleDoc[Request], in *Request) int {
+			var leaked build.Expr[string]
+			var at int
+			build.Let(m, "x", build.Collect("c", build.Field(&in.Commits), func(c *Commit) build.Expr[string] {
+				leaked = build.Field(&c.Author)
+				at = line() - 1
+				return leaked
+			}))
+			build.Let(m, "y", leaked)
+			return at
+		}},
 		{name: "variable over optional structs", want: "let x = any r in reviews: r?.signed ?? false", build: func(m *build.ModuleDoc[Request], in *Request) int {
 			build.Let(m, "x", build.Any("r", build.Field(&in.Reviews), func(r **Commit) build.Expr[bool] {
 				return build.Coalesce(build.Opt(&(*r).Signed), build.Lit(false))

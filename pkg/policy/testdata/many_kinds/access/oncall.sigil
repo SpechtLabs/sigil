@@ -1,0 +1,7 @@
+// This root doesn't check, which fails the AccessGrant roots and leaves
+// the DeployApproval ones alone.
+policy access.oncall: AccessGrant@1
+
+when "oncall" in actor.role {
+  admin(reason: oncall)
+}

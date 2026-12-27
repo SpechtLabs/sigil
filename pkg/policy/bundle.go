@@ -20,7 +20,7 @@ import (
 // against their declarations and bounds, and the required policies
 // checked for unconditional invocation.
 func (k *Kind[In]) compile(b *bundle.Bundle, root string, o *loadOptions) (*Policy[In], error) {
-	b.Check()
+	b.CheckOnly(root)
 	var params map[string]eval.Value
 	var errs diag.ErrorList
 	if d := b.Document(root); d != nil && d.Info != nil {
@@ -29,7 +29,7 @@ func (k *Kind[In]) compile(b *bundle.Bundle, root string, o *loadOptions) (*Poli
 		}
 	}
 	if errs != nil {
-		errs = append(errs, b.Errors()...)
+		errs = append(errs, b.ErrorsFor(root)...)
 		return nil, k.compileError(b, errs)
 	}
 	prog, errs := b.Compile(root, bundle.Options{Params: params, Binding: k.binding, Require: o.required()})
@@ -37,6 +37,55 @@ func (k *Kind[In]) compile(b *bundle.Bundle, root string, o *loadOptions) (*Poli
 		return nil, k.compileError(b, errs)
 	}
 	return &Policy[In]{kind: k, prog: prog, name: root}, nil
+}
+
+// compileRoots compiles the union of the kind's roots in b with the
+// host's options. Each param the host bound goes to every root that
+// declares it, checked against that root's declaration and bounds.
+func (k *Kind[In]) compileRoots(b *bundle.Bundle, o *loadOptions) (*Policy[In], error) {
+	names := b.Roots()
+	roots := make([]bundle.Root, 0, len(names))
+	bound := map[string]bool{}
+	var errs diag.ErrorList
+	for _, name := range names {
+		d := b.Document(name)
+		doc, ok := d.Node.(*ast.PolicyDoc)
+		if !ok || d.Info == nil {
+			continue // it doesn't check, which the compile reports
+		}
+		given := Params{}
+		for _, s := range doc.Stmts {
+			p, isParam := s.(*ast.ParamStmt)
+			if !isParam {
+				continue
+			}
+			if v, has := o.params[p.Name.Name]; has {
+				given[p.Name.Name], bound[p.Name.Name] = v, true
+			}
+		}
+		params, perrs := k.params(d.File, doc, d.Info, given)
+		errs = append(errs, perrs...)
+		roots = append(roots, bundle.Root{Name: name, Params: params})
+	}
+	for _, name := range slices.Sorted(maps.Keys(o.params)) {
+		if bound[name] {
+			continue
+		}
+		help := fmt.Sprintf("the bundle has no %s root", k.kind.Name)
+		if len(names) > 0 {
+			help = fmt.Sprintf("Params binds a param in every root that declares it; the roots are: %s", strings.Join(names, ", "))
+		}
+		errs = append(errs, &diag.Error{Msg: fmt.Sprintf("no root of %s has a param %q", k.kind.Name, name), Help: help})
+	}
+	if errs != nil {
+		errs = append(errs, b.ErrorsFor(b.Policies()...)...)
+		return nil, k.compileError(b, errs)
+	}
+	prog, errs := b.CompileRoots(roots, bundle.Options{Binding: k.binding, Require: o.required()})
+	if errs != nil {
+		return nil, k.compileError(b, errs)
+	}
+	return &Policy[In]{kind: k, prog: prog, name: prog.Name}, nil
 }
 
 // compileError turns the bundle's diagnostics into a *CompileError.

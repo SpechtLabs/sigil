@@ -41,6 +41,112 @@ func TestPolicy(t *testing.T) {
 		help string   // of the first error
 		lets string   // Info.Lets names in order, when relevant
 	}{
+		{name: "a match with every kind of arm", src: `policy p: Test@1
+match environment {
+  "production" if release.hotfix => approve(reason: release_manager)
+  like "stag*" => deny(reason: not_eligible)
+  in ["dev", "test"] => {
+    let who = actor.name
+    review(reason: service_owner, approvers: [who])
+  }
+  _ => deny(reason: not_eligible)
+}`, lets: "who"},
+		{name: "a match over an enum and over a duration", src: `policy p: Test@1
+match service.tier {
+  critical => deny(reason: not_eligible)
+  in [standard, internal] => deny(reason: soak_too_short)
+}
+when release.hotfix {
+  match release.soak {
+    >= 24h => approve(reason: release_manager)
+    < 1h => deny(reason: soak_too_short)
+  }
+}`},
+		{name: "a pattern of another type is reported at the arm", src: `policy p: Test@1
+match environment {
+  1 => deny(reason: not_eligible)
+}`, errs: []string{"3:3: `==` needs operands of the same type, found string and int"},
+			help: "a pattern without an operator is compared with the subject for equality, `environment == 1`"},
+		{name: "a pattern's operator is checked like the comparison", src: `policy p: Test@1
+match environment {
+  like 2 => deny(reason: not_eligible)
+}
+match actor.roles {
+  has "admin" => deny(reason: not_eligible)
+}`, errs: []string{"3:8: the pattern after `like` must be a string literal", "6:3: `has` needs a map on the left, found list<string>"}},
+		{name: "a guard is a bool", src: `policy p: Test@1
+match environment {
+  "x" if actor.name => deny(reason: not_eligible)
+}`, errs: []string{"3:10: expected bool, found string"}},
+		{name: "a broken subject is reported once", src: `policy p: Test@1
+match nope {
+  1 => deny(reason: not_eligible)
+  "a" => deny(reason: nope)
+}`, errs: []string{"2:7: unknown name `nope`", "4:23: decision deny has no reason `nope`"}},
+		{name: "an arm after a wildcard can never fit", src: `policy p: Test@1
+match environment {
+  _ => deny(reason: not_eligible)
+  "a" => deny(reason: not_eligible)
+  "b" => deny(reason: not_eligible)
+}`, errs: []string{"4:3: this arm can never fit"}, help: "the arm `_` on line 3 fits every subject; move this arm above it or remove it"},
+		{name: "a guarded wildcard doesn't end the match", src: `policy p: Test@1
+match environment {
+  _ if release.hotfix => deny(reason: not_eligible)
+  "a" => deny(reason: not_eligible)
+}`},
+		{name: "an arm's let stays in its arm", src: `policy p: Test@1
+match environment {
+  "a" => {
+    let inner = true
+    deny(reason: not_eligible)
+  }
+  "b" if inner => deny(reason: not_eligible)
+}`, errs: []string{"7:10: unknown name `inner`"}},
+		{name: "a struct value with an optional field left out", src: `policy p: Test@1
+let who = Actor(name: "ci", teams: [], roles: ["deployer"], regions: actor.regions)
+let c = Commit(id: 1, author: who, note: "x")
+when c.author.name == "ci" and c.merged_by?.name ?? "" == "" {
+  deny(reason: a)
+}`, lets: "who c"},
+		{name: "a struct value's fields are checked", src: `policy p: Test@1
+let a = Actor(name: 1, teams: [], role: ["x"], regions: [], name: "x")
+let b = Commit(author: actor)
+when a.name == "" and b.id == 0 { deny(reason: a) }`, errs: []string{
+			"2:9: type Actor needs field `roles`",
+			"2:21: expected string, found int",
+			"2:35: type Actor has no field `role`",
+			"2:61: field `name` is given twice",
+			"3:9: type Commit needs field `id`",
+		}},
+		{name: "a struct value needs a struct type", src: `policy p: Test@1
+let a = Acter(name: "x")
+let b = split(sep: ",")
+let c = deny(reason: a)
+let d = environment(name: "x")
+when true { deny(reason: a) }`, errs: []string{
+			"2:9: unknown struct type `Acter`",
+			"3:9: `split` is a host function, and its arguments aren't named",
+			"4:9: decision `deny` can't be built as a value",
+			"5:9: `environment` is an input, not a struct type",
+		}, help: "did you mean `Actor`? the kind declares: Release, Commit, Service, Actor"},
+		{name: "a collect makes a list of its body's type", src: `policy p: Test@1
+let names = collect r in actor.roles: r
+let owners = collect t in actor.teams: Actor(name: t, teams: [t], roles: names, regions: [])
+let long = collect c in service.counts: c > 3
+when "x" in names and (any o in owners: o.name == "y") and (all l in long: l) {
+  review(reason: service_owner, approvers: collect o in owners: o.name)
+}`, lets: "names owners long"},
+		{name: "a collect is checked like a filter", src: `policy p: Test@1
+let a = collect r in environment: r
+let b = collect r in actor.roles: []
+let c = collect r in actor.roles: nope
+let actor2 = collect actor in actor.roles: actor
+when true { deny(reason: a) }`, errs: []string{
+			"2:22: `collect` needs a list to range over, found string",
+			"3:35: cannot infer the type of `[]`",
+			"4:35: unknown name `nope`",
+			"5:22: `actor` is already the name of an input",
+		}, help: "a collect ranges over a list"},
 		{name: "the guardrails policy", src: `policy deploy.guardrails: Test@1
 param min_soak: duration = 24h
 let eligible = "deployer" in actor.roles and environment == "production"
@@ -139,7 +245,7 @@ when true {
 		{name: "scoped let not visible in its condition", src: "policy p: Test@1\nwhen s { let s = true deny(reason: x) }", errs: []string{"2:6: unknown name `s`"}},
 		{name: "scoped let not visible after its body", src: "policy p: Test@1\nwhen true { let s = true }\nwhen s { deny(reason: x) }", errs: []string{"3:6: unknown name `s`"}},
 		{name: "scoped let named like one in another body", src: "policy p: Test@1\nwhen true { let s = true when s { deny(reason: a) } }\nwhen false { let s = false when s { deny(reason: b) } }",
-			errs: []string{"3:18: `s` is already the name of a let in another `when` body"}, help: "let names are unique in a document, so a trace can name each one; rename one of them"},
+			errs: []string{"3:18: `s` is already the name of a let in another `when` body or match arm"}, help: "let names are unique in a document, so a trace can name each one; rename one of them"},
 		{name: "scoped let shadows a top-level let", src: "policy p: Test@1\nlet s = true\nwhen s { let s = false }", errs: []string{"3:14: `s` is already the name of a let"}},
 		{name: "scoped let collides with a later top-level let", src: "policy p: Test@1\nwhen true { let s = false }\nlet s = true", errs: []string{"2:17: `s` is already the name of a let"}},
 		{name: "scoped let shadows an outer scoped let", src: "policy p: Test@1\nwhen true { let s = true when s { let s = false } }", errs: []string{"2:39: `s` is already the name of a let"}},

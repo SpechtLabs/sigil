@@ -7,8 +7,9 @@
 // A [Loader] parses the files once each, finds the kinds among the linked
 // ones, the kind files and the files themselves, and builds a [Project]
 // with one [Group] per kind: the kind and a bundle of that kind's
-// documents. A name has one definition across the whole project, across
-// kinds too. [Match] and [Root] pick the policies a command works on, by
+// documents. A module without a kind belongs to every group, since
+// documents of every kind import it. A name has one definition across the
+// whole project, across kinds too. [Match] and [Root] pick the policies a command works on, by
 // name or by pattern, a [Scope] narrows a project to them and what they
 // use, and [Project.Diagnose] runs `sigil check`: the requirements, the
 // compiles and the lints.
@@ -50,7 +51,9 @@ type Linked struct {
 // Project is every document a command read, grouped by kind.
 type Project struct {
 	groups   map[string]*Group           // by kind name
-	owners   map[string]*Group           // by the name of a policy or module
+	owners   map[string]*Group           // by the name of a policy or module; a module without a kind has the first group
+	shared   map[string]bool             // the modules without a kind, by name, which every group holds
+	loose    *Group                      // holds the modules without a kind when no document names a kind; nil otherwise
 	names    map[string]*bundle.Document // every policy and module, by name, first definition only
 	docs     []*bundle.Document          // the same, in read order, for naming diagnostics
 	sources  map[string][]byte           // every file read, by name
@@ -77,18 +80,50 @@ func (p *Project) Check() {
 		return
 	}
 	p.checked = true
-	for _, g := range p.Groups() {
+	for _, g := range p.checkable() {
 		g.Bundle.Check()
 	}
 }
 
+// repeated reports whether e, a diagnostic in the document called doc,
+// was seen before in another group: a module without a kind is in every
+// group, and what's wrong with it is reported once. It records e in seen.
+func (p *Project) repeated(seen map[string]bool, doc string, e *diag.Error) bool {
+	if e == nil || !p.shared[doc] {
+		return false
+	}
+	key := fmt.Sprintf("%s:%d:%s", e.File, e.Pos.Offset, e.Msg)
+	if seen[key] {
+		return true
+	}
+	seen[key] = true
+	return false
+}
+
+// checkable returns every group whose documents are checked and linted:
+// the kinds' groups, and the group of the modules without a kind when no
+// kind owns a document.
+func (p *Project) checkable() []*Group {
+	out := p.Groups()
+	if p.loose != nil {
+		out = append(out, p.loose)
+	}
+	return out
+}
+
 // Errors returns every diagnostic so far, sorted by file and position, or
 // nil: what loading found, and after [Project.Check] what checking each
-// group found.
+// group found. A module without a kind is checked in every group, and
+// what's wrong with it is reported once.
 func (p *Project) Errors() diag.ErrorList {
 	all := append(diag.ErrorList{}, p.errs...)
-	for _, g := range p.Groups() {
-		all = append(all, g.Bundle.Errors()...)
+	seen := map[string]bool{}
+	for _, g := range p.checkable() {
+		for _, e := range g.Bundle.Errors() {
+			if !p.repeated(seen, g.Bundle.DocumentOf(e), e) {
+				all = append(all, e)
+			}
+		}
 	}
 	if len(all) == 0 {
 		return nil
@@ -109,8 +144,27 @@ func (p *Project) Groups() []*Group {
 }
 
 // Group returns the group owning the policy or module called name,
-// trusted or not, or nil.
+// trusted or not, or nil. A module without a kind is in every group; its
+// group here is the first of them, by kind name.
 func (p *Project) Group(name string) *Group { return p.owners[name] }
+
+// Kindless reports whether name is a module without a kind, which every
+// group holds and none owns: [Project.Group] returns the first of them.
+func (p *Project) Kindless(name string) bool { return p.shared[name] }
+
+// Shared returns a group that holds the modules without a kind, which
+// every group does: the first by kind name, or the one made for them
+// when no document names a kind. It returns nil for a project without
+// policies and modules.
+func (p *Project) Shared() *Group {
+	if p.loose != nil {
+		return p.loose
+	}
+	if groups := p.Groups(); len(groups) > 0 {
+		return groups[0]
+	}
+	return nil
+}
 
 // Policies lists the policies of every group, trusted ones apart, sorted
 // by name.
@@ -254,7 +308,8 @@ func sortErrors(errs diag.ErrorList) {
 }
 
 // header returns a policy's or module's name and the kind its header
-// names, or false for a kind document or a header that didn't parse.
+// names, nil for a module without a kind, or false for a kind document
+// or a header that didn't parse.
 func header(doc ast.Doc) (name string, k *ast.Ident, ok bool) {
 	switch d := doc.(type) {
 	case *ast.PolicyDoc:
@@ -262,7 +317,7 @@ func header(doc ast.Doc) (name string, k *ast.Ident, ok bool) {
 			return d.Name.String(), d.Kind, true
 		}
 	case *ast.ModuleDoc:
-		if d.Name != nil && d.Kind != nil {
+		if d.Name != nil {
 			return d.Name.String(), d.Kind, true
 		}
 	}

@@ -60,6 +60,26 @@ decision write {
 
 collect all
 `
+	// routingKind's decisions take reasons a policy declares: route next
+	// to the two it declares itself, block with none of its own.
+	routingKind = `kind Routing version 1
+
+input model: string
+
+decision block {
+  reason: any
+}
+
+decision route {
+  reason: pinned | no_rule_matched | any
+  target: string = "default"
+}
+
+collect one
+precedence block > route
+
+default route(reason: no_rule_matched)
+`
 )
 
 func TestIsTestFile(t *testing.T) {
@@ -107,6 +127,8 @@ cases:
 		{name: "unknown key", src: "policy: p\ncases:\n  - name: a\n    expects: {}\n", err: `line 4: unknown key "expects" in a case`},
 		{name: "unknown top-level key", src: "policy: p\ntests: []\n", err: `line 2: unknown key "tests" in the file`},
 		{name: "no policy", src: "cases: []\n", err: "the test file names no policy"},
+		{name: "the roots of a kind", src: "roots: Access\ncases:\n  - name: first\n    input: {}\n    expect: {decision: deny, reason: no_rule_matched}\n", policy: "roots:Access", lines: []int{3}},
+		{name: "a policy and roots", src: "policy: p\nroots: Access\ncases: []\n", err: "the test file names a policy and the roots of a kind"},
 		{name: "empty file", src: "", err: "not a valid test file"},
 		{name: "not YAML", src: "policy: [\n", err: "not a valid test file"},
 	}
@@ -125,7 +147,7 @@ cases:
 			if err != nil {
 				t.Fatalf("Parse() error = %v", err)
 			}
-			if s.Policy != tt.policy || s.File != "main_test.yaml" {
+			if s.Target() != tt.policy || s.File != "main_test.yaml" {
 				t.Errorf("Parse() = policy %q, file %q", s.Policy, s.File)
 			}
 			for i, c := range s.Cases {
@@ -182,11 +204,32 @@ func TestValidate(t *testing.T) {
 		{name: "no expectation", kind: accessKind, cases: `
   - name: a
     input: {}
-    expect: {}`, errs: []string{"exactly one of decision, outcome, asserts and error"}},
+    expect: {}`, errs: []string{"exactly one of decision, outcome, outcome_in_order, asserts and error"}},
 		{name: "several forms", kind: accessKind, cases: `
   - name: a
     input: {}
-    expect: {decision: deny, reason: too_old, asserts: [x]}`, errs: []string{"exactly one of decision, outcome, asserts and error"}},
+    expect: {decision: deny, reason: too_old, asserts: [x]}`, errs: []string{"exactly one of decision, outcome, outcome_in_order, asserts and error"}},
+		{name: "valid outcome in order", kind: rolesKind, cases: `
+  - name: c
+    input: {}
+    expect:
+      outcome_in_order: [{decision: read, reason: member}, {decision: write, reason: owner}]`},
+		{name: "valid empty outcome in order", kind: rolesKind, cases: `
+  - name: c
+    input: {}
+    expect: {outcome_in_order: []}`},
+		{name: "outcome in order on collect one", kind: accessKind, cases: `
+  - name: c
+    input: {}
+    expect: {outcome_in_order: [{decision: deny, reason: too_old}]}`, errs: []string{"outcome_in_order is for collect all kinds, and Access collects one"}},
+		{name: "outcome both ways", kind: rolesKind, cases: `
+  - name: c
+    input: {}
+    expect: {outcome: [], outcome_in_order: []}`, errs: []string{"exactly one of decision, outcome, outcome_in_order, asserts and error"}},
+		{name: "unknown entry of an outcome in order", kind: rolesKind, cases: `
+  - name: c
+    input: {}
+    expect: {outcome_in_order: [{decision: raed, reason: member}, {decision: read, reason: membr}]}`, errs: []string{`the kind has no decision "raed"`, `decision read has no reason "membr"`}},
 		{name: "outcome on collect one", kind: accessKind, cases: `
   - name: a
     input: {}
@@ -207,6 +250,29 @@ func TestValidate(t *testing.T) {
   - name: a
     input: {}
     expect: {decision: allow, reason: admn}`, errs: []string{`decision allow has no reason "admn"`}},
+		{name: "a declared reason of an open decision", kind: routingKind, cases: `
+  - name: a
+    input: {}
+    expect: {decision: route, reason: pinned}`},
+		{name: "a reason a policy declares", kind: routingKind, cases: `
+  - name: a
+    input: {}
+    expect: {decision: route, reason: fill_bedrock_quota, payload: {target: bedrock}}
+  - name: b
+    input: {}
+    expect: {decision: block, reason: sandbox}`},
+		{name: "no reason on an open decision", kind: routingKind, cases: `
+  - name: a
+    input: {}
+    expect: {decision: block}`, errs: []string{"expected block has no reason"}},
+		{name: "a keyword as the reason of an open decision", kind: routingKind, cases: `
+  - name: a
+    input: {}
+    expect: {decision: route, reason: any}`, errs: []string{`decision route can't have the reason "any"`}},
+		{name: "text as the reason of an open decision", kind: routingKind, cases: `
+  - name: a
+    input: {}
+    expect: {decision: block, reason: no models here}`, errs: []string{`decision block can't have the reason "no models here"`}},
 		{name: "unknown payload field", kind: accessKind, cases: `
   - name: a
     input: {}
@@ -226,11 +292,11 @@ func TestValidate(t *testing.T) {
 		{name: "error and a decision", kind: accessKind, cases: `
   - name: a
     input: {}
-    expect: {error: failed, decision: deny, reason: too_old}`, errs: []string{"exactly one of decision, outcome, asserts and error"}},
+    expect: {error: failed, decision: deny, reason: too_old}`, errs: []string{"exactly one of decision, outcome, outcome_in_order, asserts and error"}},
 		{name: "error and a payload", kind: accessKind, cases: `
   - name: a
     input: {}
-    expect: {error: failed, payload: {ttl: 1h}}`, errs: []string{"exactly one of decision, outcome, asserts and error"}},
+    expect: {error: failed, payload: {ttl: 1h}}`, errs: []string{"exactly one of decision, outcome, outcome_in_order, asserts and error"}},
 		{name: "empty error", kind: accessKind, cases: `
   - name: a
     input: {}
@@ -346,6 +412,37 @@ cases:
 	}
 	for i, e := range errs {
 		if !strings.Contains(e.Display(), want[i]) {
+			t.Errorf("error %d = %q, want %q", i, e.Display(), want[i])
+		}
+	}
+}
+
+// TestValidateOpenReasonHints checks the help of the two problems an
+// expected reason of an open decision can have.
+func TestValidateOpenReasonHints(t *testing.T) {
+	src := `policy: p
+cases:
+  - name: a
+    input: {}
+    expect: {decision: block}
+  - name: b
+    input: {}
+    expect: {decision: route, reason: any}
+`
+	s, perr := testsuite.Parse("t_test.yaml", []byte(src))
+	if perr != nil {
+		t.Fatal(perr)
+	}
+	errs := s.Validate(loadKind(t, routingKind))
+	want := []string{
+		`t_test.yaml:3: case "a": expected block has no reason (asserting the reason catches a decision made for the wrong reason; block takes any reason)`,
+		`t_test.yaml:6: case "b": decision route can't have the reason "any" (a reason is a plain identifier, not a keyword; route declares: pinned, no_rule_matched, and takes any other reason)`,
+	}
+	if len(errs) != len(want) {
+		t.Fatalf("Validate() = %v", errs)
+	}
+	for i, e := range errs {
+		if e.Display() != want[i] {
 			t.Errorf("error %d = %q, want %q", i, e.Display(), want[i])
 		}
 	}

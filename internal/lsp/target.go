@@ -57,7 +57,9 @@ func (v *view) targetAt(offset int) *target {
 		}
 		return r.stmts(n.Stmts)
 	case *ast.ModuleDoc:
-		if t := r.header(n.Kind); t != nil {
+		if n.Kind == nil {
+			// A module without a kind has no kind to point at.
+		} else if t := r.header(n.Kind); t != nil {
 			return t
 		}
 		if t := r.uses(n.Uses); t != nil {
@@ -120,6 +122,22 @@ func (r *resolver) uses(uses []*ast.UseStmt) *target {
 	return nil
 }
 
+// arms finds the target in the arms of a match.
+func (r *resolver) arms(arms []*ast.MatchArm) *target {
+	for _, arm := range arms {
+		switch {
+		case !r.at(arm):
+		case arm.Pattern != nil && r.at(arm.Pattern):
+			return r.expr(arm.Pattern)
+		case arm.Guard != nil && r.at(arm.Guard):
+			return r.expr(arm.Guard)
+		default:
+			return r.stmts(arm.Body)
+		}
+	}
+	return nil
+}
+
 // stmts finds the target in a list of statements.
 func (r *resolver) stmts(stmts []ast.Stmt) *target {
 	for _, s := range stmts {
@@ -139,6 +157,11 @@ func (r *resolver) stmts(stmts []ast.Stmt) *target {
 				return r.expr(s.Cond)
 			}
 			return r.stmts(s.Body)
+		case *ast.MatchStmt:
+			if r.at(s.Subject) {
+				return r.expr(s.Subject)
+			}
+			return r.arms(s.Arms)
 		case *ast.AssertStmt:
 			return r.expr(s.Cond)
 		case *ast.CallStmt:
@@ -259,7 +282,7 @@ func (r *resolver) call(s *ast.CallStmt) *target {
 // field.
 func (r *resolver) payload(t *target, d *kind.Decision, name string) *target {
 	if name == reasonArg {
-		t.hover = joinLines(code(reasonArg+": "+strings.Join(d.Reasons, " | ")), fmt.Sprintf("The reason of `%s`.", d.Name))
+		t.hover = joinLines(code(reasonArg+": "+d.ReasonList()), fmt.Sprintf("The reason of `%s`.", d.Name))
 		t.defs = r.inKind(func(decl ast.Decl) *ast.Ident { return reasonField(decl, d.Name) })
 		return t
 	}
@@ -287,13 +310,20 @@ func (r *resolver) invocationArg(t *target, doc *check.Exported, name string) *t
 	return t
 }
 
-// reason is one of a decision's reasons.
+// reason is one of a decision's reasons: one it declares, or on an open
+// decision one a policy declares by using it, whose definition is the
+// `any` that lets it.
 func (r *resolver) reason(t *target, d *kind.Decision, name string) *target {
-	if !d.HasReason(name) {
+	switch {
+	case d.HasReason(name):
+		t.hover = joinLines(fmt.Sprintf("`%s`, a reason of `%s`.", name, d.Name), code(strings.TrimSuffix(d.Source(), "\n")))
+		t.defs = r.inKind(func(decl ast.Decl) *ast.Ident { return decisionReason(decl, d.Name, name) })
+	case d.TakesReason(name):
+		t.hover = joinLines(fmt.Sprintf("`%s`, a reason of `%s` that policies declare: the kind leaves the list open with `any`.", name, d.Name), code(strings.TrimSuffix(d.Source(), "\n")))
+		t.defs = r.inKind(func(decl ast.Decl) *ast.Ident { return decisionReason(decl, d.Name, kind.OpenReason) })
+	default:
 		return nil
 	}
-	t.hover = joinLines(fmt.Sprintf("`%s`, a reason of `%s`.", name, d.Name), code(strings.TrimSuffix(d.Source(), "\n")))
-	t.defs = r.inKind(func(decl ast.Decl) *ast.Ident { return decisionReason(decl, d.Name, name) })
 	return t
 }
 
@@ -366,6 +396,9 @@ func (r *resolver) expr(x ast.Expr) *target {
 	})
 	if len(path) == 0 {
 		return nil
+	}
+	if lit, ok := path[len(path)-1].(*ast.StructLit); ok {
+		return r.structLit(lit)
 	}
 	id, ok := path[len(path)-1].(*ast.Ident)
 	if !ok {
@@ -455,6 +488,41 @@ func (r *resolver) variable(t *target, decl *ast.Ident, typ types.Type) *target 
 	return t
 }
 
+// structLit finds the target among the names of a struct value, which
+// aren't expressions: its type, or the name of one of its fields.
+func (r *resolver) structLit(lit *ast.StructLit) *target {
+	s := r.kind.Type(lit.Type.Name)
+	if s == nil {
+		return nil
+	}
+	if r.at(lit.Type) {
+		find := func(d ast.Decl) *ast.Ident { return typeDecl(d, s.Name) }
+		t := r.on(lit.Type)
+		t.hover = joinLines(code(structSource(s)), r.comment(find))
+		t.defs = r.inKind(find)
+		return t
+	}
+	for _, f := range lit.Fields {
+		if r.at(f.Name) {
+			return r.field(r.on(f.Name), s, f.Name.Name)
+		}
+	}
+	return nil
+}
+
+// field is a field of the struct type s, or nil when s has none called
+// name.
+func (r *resolver) field(t *target, s *types.Struct, name string) *target {
+	f := s.Field(name)
+	if f == nil {
+		return nil
+	}
+	find := func(d ast.Decl) *ast.Ident { return typeField(d, s.Name, name) }
+	t.hover = joinLines(code(name+": "+f.Type.String()), fmt.Sprintf("A field of `%s`.", s.Name), r.comment(find), code(declsOf(f.Type, r.kind)))
+	t.defs = r.inKind(find)
+	return t
+}
+
 // selector is the name after `.` or `?.`: a field, a module's pub let, an
 // enum's value, a decision's reason, or the decision after `outcome`.
 func (r *resolver) selector(sel *ast.SelectorExpr) *target {
@@ -484,14 +552,10 @@ func (r *resolver) selector(sel *ast.SelectorExpr) *target {
 	switch b := base.(type) {
 	case *types.Struct:
 		s := r.kind.Type(b.Name)
-		if s == nil || s.Field(name) == nil {
+		if s == nil {
 			return nil
 		}
-		f := s.Field(name)
-		find := func(d ast.Decl) *ast.Ident { return typeField(d, s.Name, name) }
-		t.hover = joinLines(code(name+": "+f.Type.String()), fmt.Sprintf("A field of `%s`.", s.Name), r.comment(find), code(declsOf(f.Type, r.kind)))
-		t.defs = r.inKind(find)
-		return t
+		return r.field(t, s, name)
 	case *types.Candidate:
 		return r.payload(t, r.kind.Decision(b.Decision), name)
 	case *types.List:
@@ -561,8 +625,8 @@ func letInStmts(stmts []ast.Stmt, name string) *ast.LetStmt {
 			if s.Name.Name == name {
 				return s
 			}
-		case *ast.WhenStmt:
-			if l := letInStmts(s.Body, name); l != nil {
+		case *ast.WhenStmt, *ast.MatchStmt:
+			if l := letInStmts(ast.Nested(s), name); l != nil {
 				return l
 			}
 		}

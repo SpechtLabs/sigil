@@ -145,6 +145,30 @@ func TestParseExpr(t *testing.T) {
 		{"filter a in xs: any b in ys: a == b", "(filter a in xs: (any b in ys: (a == b)))"},
 		{"f(filter a in xs: p, q)", "f((filter a in xs: p), q)"},
 
+		// A collect parses like a filter; its body is a value.
+		{"collect a in xs: a.name", "(collect a in xs: a.name)"},
+		{"collect a in xs: a + 1 == b", "(collect a in xs: ((a + 1) == b))"},
+		{"x in (collect a in xs: a.name)", "(x in ((collect a in xs: a.name)))"},
+		{"(collect a in xs: a) any in ys", "(((collect a in xs: a)) any in ys)"},
+		{"collect a in (filter b in xs: p): collect c in a: c", "(collect a in ((filter b in xs: p)): (collect c in a: c))"},
+		{"collect a in xs ?? []: [a]", "(collect a in (xs ?? []): [a])"},
+		{"f(collect a in xs: a, q)", "f((collect a in xs: a), q)"},
+
+		// Struct values: named fields tell one from a call.
+		{`Step(upstream: "b", until: 80)`, `Step(upstream: "b", until: 80)`},
+		{"Step(a: 1,)", "Step(a: 1)"},
+		{"Step(kind: 1, when: T(x: []), match: 2, if: 3)", "Step(kind: 1, when: T(x: []), match: 2, if: 3)"},
+		{"Step(a: 1).a + 1", "(Step(a: 1).a + 1)"},
+		{"Step(a: b or c, d: any x in xs: x)", "Step(a: (b or c), d: (any x in xs: x))"},
+		{"[Step(a: 1), s] == steps", "([Step(a: 1), s] == steps)"},
+		{"collect u in ups: Step(a: u)", "(collect u in ups: Step(a: u))"},
+		{"f(Step(a: 1))", "f(Step(a: 1))"},
+		// A map after an operator may start with a struct value's field,
+		// which no constructor of a rule's body goes on to.
+		{"x in {Step(a: 1).a: 2}", "(x in {Step(a: 1).a: 2})"},
+		{"m has {Step(a: 1)?.a ?? 1: 2}", "(m has {(Step(a: 1)?.a ?? 1): 2})"},
+		{"x == {Step(a: {b: 1})[0]: 2}", "(x == {Step(a: {b: 1})[0]: 2})"},
+
 		// Comments and newlines are invisible.
 		{"a // c\n and b", "(a and b)"},
 		{"a\n  and b\n  or c", "((a and b) or c)"},

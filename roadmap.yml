@@ -467,6 +467,16 @@ milestones:
           fold, check exclusive, rank, count with `*ConflictError`. Replaced the positional
           tie-break the evaluator had.
         reference: https://github.com/SpechtLabs/sigil/blob/main/docs/reference/evaluation.md
+      - title: Open reason lists
+        state: DONE
+        requirement: SHOULD
+        description: |
+          `reason: a | any` in a kind file, and `policy.AnyReason` in `NewDecision`, let a policy
+          name a reason of its own on that decision. The kind still names only the reasons it
+          declares, and a reason a policy declares ranks below them. `sigil breaking`, `sigil gen
+          go`, the language server, the editor grammars and the TypeScript and Rust packages
+          follow.
+        reference: https://github.com/SpechtLabs/sigil/blob/main/docs/reference/kind-files.md
       - title: Go API for compiling and evaluating
         state: DONE
         requirement: MUST
@@ -525,6 +535,16 @@ milestones:
         description: |
           Takes required policies, and everything they use, from a trusted source, and makes a
           bundle document that claims a trusted name a compile error.
+      - title: One bundle for several kinds
+        state: DONE
+        requirement: SHOULD
+        description: |
+          `policy.ReadBundle` reads and parses a source once, and each kind compiles its own
+          policies from it. `LoadRoots` compiles every policy of a kind that no other policy
+          invokes as one union. A load checks only what its roots reach, so a kind fails alone.
+          Modules without a kind hold the constants that kinds share. The CLI follows with
+          `check --roots`, `eval --roots` and `roots:` in test files.
+        reference: https://github.com/SpechtLabs/sigil/blob/main/docs/reference/bundles.md
       - title: Cycle detection
         state: DONE
         requirement: MUST
@@ -573,8 +593,8 @@ milestones:
         description: |
           Inputs decode strictly: an unknown key is an error, a missing one is the zero value,
           durations are Sigil literals in strings. Test cases live in `*_test.yaml` files and
-          expect a decision and reason with payload fields, a whole `collect all` outcome, or the
-          asserts that fail. The stock binary binds every host function to one that fails when
+          expect a decision and reason with payload fields, a whole `collect all` outcome in any
+          order or entry by entry, or the asserts that fail. The stock binary binds every host function to one that fails when
           called; package `cli` builds a host binary with the real ones.
         reference: https://github.com/SpechtLabs/sigil/blob/main/docs/reference/cli.md
       - title: Lints
@@ -582,9 +602,9 @@ milestones:
         requirement: SHOULD
         description: |
           `unused-import`, `unused-let`, `shadowed-kind-name`, `gated-assert`, `gated-deny`,
-          `duplicate-invocation`, `qualified-imports` and `path-matches-name`, reported by
-          `sigil check`, with levels set per repository in `sigil.yaml`.
-        reference: https://github.com/SpechtLabs/sigil/blob/main/docs/reference/cli.md
+          `duplicate-invocation`, `similar-reason`, `shared-reason`, `qualified-imports` and
+          `path-matches-name`, reported by `sigil check`, with levels set per repository in `sigil.yaml`.
+        reference: https://github.com/SpechtLabs/sigil/blob/main/docs/reference/lints.md
       - title: policytest package for go test
         state: DONE
         requirement: SHOULD

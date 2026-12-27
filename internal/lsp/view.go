@@ -27,7 +27,8 @@ type view struct {
 // policies and modules against its kind and the documents of the project
 // it imports, as the project's latest load has them, recording the
 // scopes completion, hover and definition read. A document whose kind
-// the project doesn't know is left unchecked.
+// the project doesn't know is left unchecked. A module without a kind is
+// checked against no kind, as every group checks it.
 func newView(p *workspace.Project, file string, src []byte) *view {
 	v := &view{proj: p, file: file, src: src}
 	f, _ := parser.ParseFile(file, src)
@@ -37,10 +38,22 @@ func newView(p *workspace.Project, file string, src []byte) *view {
 			continue
 		}
 		name, kindName := docName(node), headerKind(node)
-		if name == nil || kindName == nil {
+		if name == nil {
 			continue
 		}
 		d := &bundle.Document{Node: node, Name: name.String(), File: file}
+		if m, ok := node.(*ast.ModuleDoc); ok && kindName == nil {
+			c := check.New(file)
+			c.Scopes = true
+			c.Resolver = v.resolverIn(v.anyGroup())
+			c.Module(m, noKind)
+			d.Info, d.Exported = c.Info(), c.Exported()
+			v.docs = append(v.docs, d)
+			continue
+		}
+		if kindName == nil {
+			continue
+		}
 		if k := v.kindNamed(kindName.Name); k != nil {
 			c := check.New(file)
 			c.Scopes = true
@@ -61,7 +74,12 @@ func newView(p *workspace.Project, file string, src []byte) *view {
 // resolver resolves a `use` the way the bundle of the kind called name
 // does, against the project's latest load.
 func (v *view) resolver(name string) check.Resolver {
-	g := v.groupOf(name)
+	return v.resolverIn(v.groupOf(name))
+}
+
+// resolverIn resolves a `use` the way g's bundle does, or nothing
+// without a group.
+func (v *view) resolverIn(g *workspace.Group) check.Resolver {
 	return func(doc string) (*check.Exported, bool) {
 		if g == nil {
 			return nil, false
@@ -72,11 +90,27 @@ func (v *view) resolver(name string) check.Resolver {
 			return nil, false
 		case d.Kind:
 			return &check.Exported{Name: doc, Kind: true}, true
+		case d.Foreign != "":
+			return &check.Exported{Name: doc, Foreign: d.Foreign}, true
 		case d.Exported == nil:
 			return nil, false
 		}
 		return d.Exported, true
 	}
+}
+
+// noKind is what a module without a kind is checked against: a kind
+// that declares nothing.
+var noKind = &kind.Kind{}
+
+// anyGroup returns a group to resolve the imports of a module without a
+// kind in: every group holds those modules, so any does. It returns nil
+// for a project without documents.
+func (v *view) anyGroup() *workspace.Group {
+	if v.proj == nil {
+		return nil
+	}
+	return v.proj.Shared()
 }
 
 // sourceOf returns a file's source: the view's own for its file, and the
@@ -173,6 +207,9 @@ func (v *view) scopeOf(d *bundle.Document, kindName string, offset int) *check.E
 			return env
 		}
 	}
+	if d != nil && d.Kindless() {
+		return check.NewEnv(noKind)
+	}
 	if k := v.kindNamed(kindName); k != nil {
 		return check.NewEnv(k.Model)
 	}
@@ -209,6 +246,9 @@ func (v *view) kindOf(d *bundle.Document) *kind.Kind {
 		if known := v.kindNamed(k.Name); known != nil {
 			return known.Model
 		}
+	}
+	if d.Kindless() {
+		return noKind
 	}
 	return nil
 }

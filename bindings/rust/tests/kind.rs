@@ -33,10 +33,29 @@ fn schema_equals_gos_kind_schema_for_the_same_kind() {
         ("Everything", kinds::everything()),
         ("Collecting", kinds::collecting()),
         ("Minimal", kinds::minimal()),
+        ("Routing", kinds::routing()),
     ] {
         let want = golden.get(name).unwrap_or_else(|| panic!("gokinds printed no {name}"));
         assert_eq!(kind.schema(), want, "kind {name}");
     }
+}
+
+#[test]
+fn schema_prints_any_last_in_an_open_reason_list() {
+    let schema = kinds::routing().schema().to_string();
+    for want in [
+        "decision block {\n  reason: any\n}\n",
+        "decision route {\n  reason: pinned | no_rule_matched | any\n  target: string = \"default\"\n}\n",
+        "precedence route: pinned > no_rule_matched\n",
+        "exclusive block, route.pinned\n",
+        "default route(reason: no_rule_matched)\n",
+    ] {
+        assert!(schema.contains(want), "{schema}");
+    }
+    // ANY_REASON opens the decision wherever it stands, and prints last.
+    let route = sigil::Decision::new("route", [sigil::ANY_REASON, "pinned"]);
+    let kind = sigil::Kind::builder("K").version(1).decisions([&route]).default_outcome(route.reason("pinned")).build().unwrap();
+    assert!(kind.schema().contains("  reason: pinned | any\n"), "{}", kind.schema());
 }
 
 mod with_the_engine {
@@ -52,8 +71,104 @@ mod with_the_engine {
     #[case::everything(kinds::everything())]
     #[case::collecting(kinds::collecting())]
     #[case::minimal(kinds::minimal())]
+    #[case::routing(kinds::routing())]
     fn the_engine_accepts_the_kind_file(#[case] kind: sigil::Kind) {
         assert_eq!(kind.check(&sigil()).unwrap(), []);
+    }
+
+    #[test]
+    fn the_schema_of_an_open_decision_is_in_canonical_style() {
+        let kind = kinds::routing();
+        assert_eq!(sigil().format(kind.schema(), &sigil::FormatOptions::default()).unwrap(), kind.schema());
+    }
+
+    #[derive(Deserialize, PartialEq, Debug)]
+    struct Target {
+        target: String,
+    }
+
+    const ROUTES: &str = "policy routes: Routing@1
+
+when model == \"banned\" {
+  block(reason: must_not_be_served)
+}
+
+when pinned {
+  route(reason: pinned, target: \"azure\")
+}
+
+when model == \"sol\" {
+  route(reason: fill_bedrock_quota, target: \"bedrock\")
+}
+";
+
+    fn routes(s: &sigil::Sigil) -> sigil::Policy {
+        kinds::routing().compile(s, &[SourceFile::new("routes.sigil", ROUTES)], compile_options("routes")).unwrap()
+    }
+
+    #[test]
+    fn a_policy_declares_a_reason_of_an_open_decision_by_using_it() {
+        let s = sigil();
+        let (block, route) = kinds::routing_decisions();
+        let policy = routes(&s);
+
+        let result = policy.eval(&serde_json::json!({"model": "sol", "pinned": false})).unwrap();
+        assert!(result.error.is_none(), "{:?}", result.error);
+        assert_eq!((result.decision.as_deref(), result.reason.as_deref()), (Some("route"), Some("fill_bedrock_quota")));
+        assert_eq!(route.matches::<Target>(&result).unwrap(), Some(Target { target: "bedrock".into() }));
+        assert!(route.open_reason("fill_bedrock_quota").is(&result).unwrap());
+        assert!(!route.open_reason("fill_azure_quota").is(&result).unwrap());
+        assert!(!route.reason("pinned").is(&result).unwrap());
+        let all = route.match_all::<Target>(&result).unwrap();
+        assert_eq!(all.iter().map(|m| m.reason.as_str()).collect::<Vec<_>>(), ["fill_bedrock_quota"]);
+
+        // A decision that declares no reason of its own.
+        let result = policy.eval(&serde_json::json!({"model": "banned", "pinned": false})).unwrap();
+        assert!(result.error.is_none(), "{:?}", result.error);
+        assert_eq!(result.reason.as_deref(), Some("must_not_be_served"));
+        assert!(block.open_reason("must_not_be_served").is(&result).unwrap());
+        assert_eq!(route.matches::<Target>(&result).unwrap(), None);
+    }
+
+    #[test]
+    fn a_declared_reason_outranks_one_a_policy_declares_and_the_default_names_a_declared_one() {
+        let s = sigil();
+        let (_, route) = kinds::routing_decisions();
+        let policy = routes(&s);
+
+        let result = policy.eval(&serde_json::json!({"model": "sol", "pinned": true})).unwrap();
+        assert!(result.error.is_none(), "{:?}", result.error);
+        assert!(route.reason("pinned").is(&result).unwrap());
+        assert_eq!(route.matches::<Target>(&result).unwrap(), Some(Target { target: "azure".into() }));
+
+        let result = policy.eval(&serde_json::json!({"model": "other", "pinned": false})).unwrap();
+        assert!(result.error.is_none(), "{:?}", result.error);
+        assert!(route.reason("no_rule_matched").is(&result).unwrap());
+        assert_eq!(route.matches::<Target>(&result).unwrap(), Some(Target { target: "default".into() }));
+    }
+
+    #[test]
+    fn a_closed_decision_still_refuses_a_reason_it_doesnt_declare() {
+        let ok = sigil::Decision::new("ok", ["yes"]);
+        let kind = sigil::Kind::builder("Closed").version(1).decisions([&ok]).default_outcome(ok.reason("yes")).build().unwrap();
+        let source = "policy p: Closed@1\n\nwhen true {\n  ok(reason: made_up)\n}\n";
+        let err = err_of(kind.compile(&sigil(), &[SourceFile::new("p.sigil", source)], compile_options("p")));
+        assert!(err.to_string().contains("made_up"), "{err}");
+    }
+
+    #[test]
+    fn no_keyword_of_the_language_is_a_reason_a_policy_can_declare() {
+        let token = fs::read_to_string(common::root().join("internal/token/token.go")).unwrap();
+        let keywords: Vec<&str> = token
+            .lines()
+            .filter_map(|l| l.trim().strip_prefix("Kw")?.split_once(':')?.1.trim().strip_prefix('"')?.strip_suffix("\","))
+            .collect();
+        assert!(keywords.contains(&"any") && keywords.len() > 30, "{keywords:?}");
+        let (block, _) = kinds::routing_decisions();
+        for keyword in keywords {
+            let err = block.try_open_reason(keyword).unwrap_err();
+            assert!(err.to_string().contains("can't be a reason"), "{keyword}: {err}");
+        }
     }
 
     #[derive(Deserialize, PartialEq, Debug)]
@@ -156,10 +271,14 @@ mod with_the_engine {
 mod builder_problems {
     use super::*;
     use serde_json::json;
-    use sigil::{Decision, FnDecl, Kind, OutcomeRef, Type};
+    use sigil::{ANY_REASON, Decision, FnDecl, Kind, OutcomeRef, Type};
 
     fn ok() -> Decision {
         Decision::new("ok", ["yes"])
+    }
+
+    fn route() -> Decision {
+        Decision::new("route", ["pinned", "no_rule_matched", ANY_REASON])
     }
 
     fn base(ok: &Decision) -> sigil::KindBuilder {
@@ -230,6 +349,75 @@ mod builder_problems {
         },
         "precedence must list every decision of the kind once"
     )]
+    #[case::closed_without_reasons(
+        |_: &Decision| Kind::builder("K").version(1).collect_all([&Decision::new("deny", Vec::<String>::new())]),
+        "decision deny declares no reasons"
+    )]
+    #[case::default_an_open_decision_doesnt_declare(
+        |_: &Decision| {
+            let block = Decision::new("block", [ANY_REASON]);
+            Kind::builder("K").version(1).decisions([&block]).default_outcome(block.open_reason("no_rule_matched"))
+        },
+        "default block.no_rule_matched: decision block has no reason no_rule_matched (a kind names only the reasons it declares; declare it, like `reason: no_rule_matched | any`)"
+    )]
+    #[case::conflict_an_open_decision_doesnt_declare(
+        |_: &Decision| {
+            let route = route();
+            Kind::builder("K")
+                .version(1)
+                .decisions([&route])
+                .default_outcome(route.reason("no_rule_matched"))
+                .conflict(route.open_reason("conflicting_rules"))
+        },
+        "conflict route.conflicting_rules: decision route has no reason conflicting_rules (a kind names only the reasons it declares; declare it, like `reason: pinned | no_rule_matched | conflicting_rules | any`)"
+    )]
+    #[case::ranking_a_reason_an_open_decision_doesnt_declare(
+        |_: &Decision| {
+            let route = route();
+            Kind::builder("K")
+                .version(1)
+                .decisions([&route])
+                .default_outcome(route.reason("no_rule_matched"))
+                .rank_outcomes([route.reason("pinned"), route.open_reason("overflow"), route.reason("no_rule_matched")])
+        },
+        "reason ranking route: decision route has no reason overflow (a kind names only the reasons it declares; declare it, like `reason: pinned | no_rule_matched | overflow | any`; a reason a policy declares ranks below all of them)"
+    )]
+    #[case::incomplete_ranking_of_an_open_decision(
+        |_: &Decision| {
+            let route = route();
+            Kind::builder("K").version(1).decisions([&route]).default_outcome(route.reason("pinned")).rank_outcomes([route.reason("pinned")])
+        },
+        "the reason ranking of route must name every reason of route once (route declares: pinned, no_rule_matched)"
+    )]
+    #[case::ranking_an_open_decision_without_reasons(
+        |ok: &Decision| {
+            let block = Decision::new("block", [ANY_REASON]);
+            Kind::builder("K").version(1).decisions([&block, ok]).default_outcome(ok.reason("yes")).rank_reasons(&block)
+        },
+        "a reason ranking names no reasons"
+    )]
+    #[case::exclusive_a_reason_an_open_decision_doesnt_declare(
+        |ok: &Decision| {
+            let route = route();
+            Kind::builder("K")
+                .version(1)
+                .decisions([ok, &route])
+                .default_outcome(ok.reason("yes"))
+                .exclusive([OutcomeRef::from(ok), OutcomeRef::from(route.open_reason("overflow"))])
+        },
+        "exclusive route.overflow: decision route has no reason overflow (a kind names only the reasons it declares; declare it, like `reason: pinned | no_rule_matched | overflow | any`)"
+    )]
+    #[case::default_that_cant_be_a_reason(
+        |_: &Decision| {
+            let block = Decision::new("block", [ANY_REASON]);
+            Kind::builder("K").version(1).decisions([&block]).default_outcome(sigil::Outcome::new("block", "when"))
+        },
+        "default block.when: decision block has no reason when (a kind names only the reasons it declares; declare it, like `reason: any`)"
+    )]
+    #[case::default_a_closed_decision_doesnt_declare(
+        |ok: &Decision| base(ok).default_outcome(sigil::Outcome::new("ok", "no")),
+        "  default ok.no: decision ok has no reason no\n"
+    )]
     fn a_broken_kind_fails_to_build_with_the_reason(#[case] build: fn(&Decision) -> sigil::KindBuilder, #[case] expected: &str) {
         let text = problems(build(&ok()).build());
         assert!(text.contains(expected), "{text}");
@@ -249,6 +437,73 @@ mod builder_problems {
     #[should_panic(expected = "did you mean \"unrouted\"")]
     fn an_undeclared_reason_panics_with_a_did_you_mean() {
         Decision::new("notify", ["routine", "unrouted"]).reason("unroutd");
+    }
+
+    #[test]
+    fn an_open_decision_without_reasons_builds() {
+        let block = Decision::new("block", [ANY_REASON]);
+        let kind = Kind::builder("K").version(1).collect_all([&block]).build().unwrap();
+        assert!(kind.schema().contains("decision block {\n  reason: any\n}\n"), "{}", kind.schema());
+    }
+
+    #[test]
+    fn an_open_decision_lists_its_declared_reasons_without_any() {
+        let (route, block) = (route(), Decision::new("block", [ANY_REASON]));
+        assert!(route.is_open() && block.is_open() && !ok().is_open());
+        assert_eq!(route.reasons(), ["pinned", "no_rule_matched"]);
+        assert!(block.reasons().is_empty());
+        let first = Decision::new("route", [ANY_REASON, "pinned"]);
+        assert!(first.is_open());
+        assert_eq!(first.reasons(), ["pinned"]);
+    }
+
+    #[rstest]
+    #[case::undeclared(
+        route(),
+        "fill_bedrock_quota",
+        "decision route has no reason \"fill_bedrock_quota\"\n  help: route declares: pinned, no_rule_matched; open_reason names a reason a policy declares"
+    )]
+    #[case::typo(
+        route(),
+        "pined",
+        "decision route has no reason \"pined\"\n  help: did you mean \"pinned\"? route declares: pinned, no_rule_matched; open_reason names a reason a policy declares"
+    )]
+    #[case::declares_none(Decision::new("block", [ANY_REASON]), "sandbox", "decision block has no reason \"sandbox\"\n  help: block declares none; open_reason names a reason a policy declares")]
+    #[case::closed(ok(), "no", "decision ok has no reason \"no\"\n  help: ok declares: yes")]
+    fn reason_stays_strict_on_an_open_decision(#[case] d: Decision, #[case] name: &str, #[case] expected: &str) {
+        assert_eq!(d.try_reason(name).unwrap_err().to_string(), expected);
+    }
+
+    #[rstest]
+    #[case::a_reason_a_policy_declares(route(), "fill_bedrock_quota", "route.fill_bedrock_quota")]
+    #[case::a_declared_reason(route(), "pinned", "route.pinned")]
+    #[case::on_a_decision_that_declares_none(Decision::new("block", [ANY_REASON]), "sandbox", "block.sandbox")]
+    fn open_reason_names_any_reason_a_policy_can_write(#[case] d: Decision, #[case] name: &str, #[case] expected: &str) {
+        assert_eq!(d.open_reason(name).to_string(), expected);
+        assert_eq!(d.try_open_reason(name).unwrap(), sigil::Outcome::new(d.name(), name));
+    }
+
+    #[rstest]
+    #[case::closed(Decision::new("deny", ["banned"]), "banned", "decision deny isn't open, so it has no reason beyond the ones it declares\n  help: declare it with ANY_REASON, or use reason")]
+    #[case::keyword(route(), "any", "decision route: \"any\" can't be a reason\n  help: a reason is a plain identifier, not a keyword")]
+    #[case::text(
+        route(),
+        "fill the quota",
+        "decision route: \"fill the quota\" can't be a reason\n  help: a reason is a plain identifier, not a keyword"
+    )]
+    #[case::nothing(Decision::new("block", [ANY_REASON]), "", "decision block: \"\" can't be a reason\n  help: a reason is a plain identifier, not a keyword")]
+    fn try_open_reason_reports_a_closed_decision_and_a_name_that_cant_be_a_reason(
+        #[case] d: Decision,
+        #[case] name: &str,
+        #[case] expected: &str,
+    ) {
+        assert_eq!(d.try_open_reason(name).unwrap_err().to_string(), expected);
+    }
+
+    #[test]
+    #[should_panic(expected = "decision deny isn't open")]
+    fn open_reason_panics_on_a_closed_decision() {
+        Decision::new("deny", ["banned"]).open_reason("banned");
     }
 
     #[test]

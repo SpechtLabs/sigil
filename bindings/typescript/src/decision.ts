@@ -14,6 +14,28 @@ type FieldType<F> = F extends Defaulted<infer T> ? T : F;
 /** A decision's payload as the module hands it back. */
 export type PayloadOf<P extends PayloadSpec> = { -readonly [K in keyof P]: Out<FieldType<P[K]>> } & {};
 
+/**
+ * Among the reasons of {@link decision}, makes the decision open, the twin
+ * of Go's policy.AnyReason: a policy may construct it with the declared
+ * reasons or with any other name, `reason: no_rule_matched | any` in a
+ * kind file.
+ *
+ *     const Route = decision("route", ["no_rule_matched", anyReason], { target: t.string.default("default") });
+ *
+ * `any` is a keyword of the language, so no reason can be called that.
+ */
+export const anyReason = "any";
+
+/** The type of {@link anyReason}. */
+export type AnyReason = typeof anyReason;
+
+/**
+ * The reasons a result of a decision can carry: the declared ones R, and
+ * on an open decision any other string too. The declared reasons still
+ * complete in an editor.
+ */
+export type ReasonOf<R extends string, O extends boolean> = O extends true ? R | (string & {}) : R;
+
 /** One entry of an outcome, with its payload typed. */
 export interface Matched<R extends string, P> {
   payload: P;
@@ -72,24 +94,72 @@ export class Outcome<D extends string = string, R extends string = string> {
 }
 
 /**
- * A decision: its name, its reasons and its payload fields. Declare one
- * with {@link decision}.
+ * A decision: its name, its declared reasons, its payload fields, and
+ * whether it's open. Declare one with {@link decision}.
  */
-export class Decision<N extends string = string, R extends string = string, P extends PayloadSpec = PayloadSpec> {
+export class Decision<N extends string = string, R extends string = string, P extends PayloadSpec = PayloadSpec, O extends boolean = boolean> {
+  /**
+   * Whether the decision was declared with {@link anyReason}, so that
+   * policies may construct it with reasons it doesn't declare.
+   */
+  readonly open: O;
+
+  /**
+   * @param reasons The declared reasons, without {@link anyReason}.
+   * @param open Whether policies may use other reasons too; closed when left out.
+   */
   constructor(
     readonly name: N,
     readonly reasons: readonly R[],
     readonly payload: P,
-  ) {}
+    open?: O,
+  ) {
+    this.open = (open ?? false) as O;
+  }
 
   /**
-   * One of the decision's reasons, as a handle. A reason the decision
-   * doesn't declare is a type error, and throws at run time.
+   * One of the decision's declared reasons, as a handle. A reason the
+   * decision doesn't declare is a type error, and throws at run time.
+   * That holds for an open decision too: {@link openReason} names a
+   * reason a policy declares.
    */
   reason<const X extends R>(name: X): Outcome<N, X> {
     if (!this.reasons.includes(name)) {
+      let help = `${this.name} declares: ${this.reasons.join(", ")}`;
+      if (this.open) {
+        help = this.reasons.length === 0 ? `${this.name} declares none` : help;
+        help += "; openReason names a reason a policy declares";
+      }
       throw new SigilError(`decision ${this.name} has no reason ${JSON.stringify(name)}`, {
-        help: didYouMean(name, this.reasons) + `${this.name} declares: ${this.reasons.join(", ")}`,
+        help: didYouMean(name, this.reasons) + help,
+      });
+    }
+    return new Outcome(this.name, name);
+  }
+
+  /**
+   * A reason of an open decision that the decision doesn't have to
+   * declare, as a handle: one a policy declares by using it. It's for
+   * code that knows a policy's reasons, such as a test. Nothing checks the
+   * name against a list, so a misspelled one compares with no result;
+   * prefer {@link reason} for the reasons the decision declares. A kind
+   * names only declared reasons: {@link defineKind} rejects the handle of
+   * an undeclared one in `default`, `conflict`, `reasonPrecedence` and
+   * `exclusive`.
+   *
+   * On a closed decision it's a type error, and throws at run time. It
+   * also throws when name isn't a plain identifier, which is all a policy
+   * can write.
+   */
+  openReason<const X extends string>(this: Decision<N, R, P, true>, name: X): Outcome<N, X> {
+    if (!this.open) {
+      throw new SigilError(`decision ${this.name} isn't open, so it has no reason beyond the ones it declares`, {
+        help: "declare it with anyReason, or use reason",
+      });
+    }
+    if (!isIdent(name)) {
+      throw new SigilError(`decision ${this.name}: ${JSON.stringify(name)} can't be a reason`, {
+        help: "a reason is a plain identifier, not a keyword",
       });
     }
     return new Outcome(this.name, name);
@@ -112,15 +182,16 @@ export class Decision<N extends string = string, R extends string = string, P ex
   /**
    * Every entry of this decision in the result's outcome, in outcome
    * order: how a collecting kind, which can grant a decision more than
-   * once, is read.
+   * once, is read. On an open decision an entry's reason is any string a
+   * policy wrote.
    */
-  matchAll(res: EvalResult | undefined): Matched<R, PayloadOf<P>>[] {
+  matchAll(res: EvalResult | undefined): Matched<ReasonOf<R, O>, PayloadOf<P>>[] {
     if (res === undefined) return [];
     return res.outcome
       .filter((e: EvalEntry) => e.decision === this.name)
       .map((e) => ({
         payload: (e.payload ?? {}) as PayloadOf<P>,
-        reason: e.reason as R,
+        reason: e.reason as ReasonOf<R, O>,
         policy: e.policy,
         position: e.position,
       }));
@@ -136,13 +207,81 @@ export class Decision<N extends string = string, R extends string = string, P ex
  * declaration order.
  *
  *     const Notify = decision("notify", ["routine", "unrouted"], { channel: t.string.default("#alerts") });
+ *
+ * With {@link anyReason} among the reasons the decision is open: a policy
+ * may also construct it with a reason of its own, and using a reason is
+ * what declares it. That suits a host that only records the reason, such
+ * as a router that writes it to a trace, and reads it as a string. The
+ * reasons listed next to anyReason are still declared: only they can be
+ * ranked, made the default or the conflict outcome, or named in an
+ * exclusive set.
+ *
+ *     const Route = decision("route", ["pinned", "no_rule_matched", anyReason], { target: t.string.default("default") });
  */
 export function decision<const N extends string, const R extends readonly string[], const P extends PayloadSpec = {}>(
   name: N,
   reasons: R,
   payload?: P,
-): Decision<N, R[number], P> {
-  return new Decision<N, R[number], P>(name, reasons, (payload ?? {}) as P);
+): Decision<N, Exclude<R[number], AnyReason>, P, IsOpen<R[number]>> {
+  type Declared = Exclude<R[number], AnyReason>;
+  const declared = reasons.filter((r): r is Declared => r !== anyReason);
+  const open = declared.length !== reasons.length;
+  return new Decision(name, declared, (payload ?? {}) as P, open as IsOpen<R[number]>);
+}
+
+// Whether a list of these reasons opens the decision. Reasons that aren't
+// literals, a plain string[], may or may not hold anyReason.
+type IsOpen<R extends string> = string extends R ? boolean : AnyReason extends R ? true : false;
+
+/** The shape of a name: letters, digits and underscores, not starting with a digit. */
+export const IDENT = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
+/** @internal The language's keywords, as internal/token spells them. */
+export const KEYWORDS: ReadonlySet<string> = new Set([
+  "policy",
+  "module",
+  "use",
+  "as",
+  "param",
+  "let",
+  "pub",
+  "when",
+  "assert",
+  "match",
+  "if",
+  "kind",
+  "version",
+  "type",
+  "input",
+  "fn",
+  "enum",
+  "decision",
+  "precedence",
+  "collect",
+  "default",
+  "conflict",
+  "and",
+  "or",
+  "xor",
+  "not",
+  "in",
+  "all",
+  "any",
+  "filter",
+  "one",
+  "exclusive",
+  "has",
+  "like",
+  "matches",
+  "present",
+  "true",
+  "false",
+  "outcome",
+]);
+
+/** Whether name is a plain identifier: the right shape, and not a keyword. */
+export function isIdent(name: string): boolean {
+  return IDENT.test(name) && !KEYWORDS.has(name);
 }
 
 // Throws for a result whose outcome isn't one decision: an unranked

@@ -109,12 +109,15 @@ func group(n ast.Node) int {
 	return groupAlone
 }
 
-// header prints `policy name: Kind@N` or its module counterpart.
+// header prints `policy name: Kind@N` or its module counterpart, and
+// `module name` for a module without a kind.
 func (p *printer) header(keyword string, name *ast.PolicyName, kind *ast.Ident, pin *ast.IntLit) {
 	if name == nil {
 		return
 	}
 	if kind == nil {
+		p.write(keyword + " " + name.String())
+		p.last = name.End().Line
 		return
 	}
 	p.write(keyword + " " + name.String() + ": " + kind.Name)
@@ -183,6 +186,8 @@ func (p *printer) stmt(s ast.Stmt, indent int) {
 		p.expr(s.Value, indent+1)
 	case *ast.WhenStmt:
 		p.when(s, indent)
+	case *ast.MatchStmt:
+		p.match(s, indent)
 	case *ast.AssertStmt:
 		p.write("assert(" + s.Reason.Text + ",")
 		p.last = s.Reason.End().Line
@@ -226,6 +231,85 @@ func (p *printer) when(s *ast.WhenStmt, indent int) {
 	}
 	p.close(closing, indent, indent+1, len(s.Body) > 0)
 	p.write("}")
+}
+
+// match prints a match with one arm per line. Blank lines and comments
+// between arms survive, as they do between the statements of a body.
+func (p *printer) match(s *ast.MatchStmt, indent int) {
+	if s == nil {
+		return
+	}
+	p.write("match ")
+	p.expr(s.Subject, indent+1)
+	p.write(" {")
+	closing := before(s.End())
+	if len(s.Arms) == 0 && !p.commentBefore(closing) {
+		p.write("}")
+		return
+	}
+	for i, arm := range s.Arms {
+		p.open(arm.Pos(), indent+1, indent+1, i > 0, true)
+		p.arm(arm, indent+1)
+	}
+	p.close(closing, indent, indent+1, len(s.Arms) > 0)
+	p.write("}")
+}
+
+// arm prints one arm: its pattern, its guard, `=>` and its body. A body
+// of one statement written without braces stays that way, on the arm's
+// line unless the source broke the line after `=>`.
+func (p *printer) arm(arm *ast.MatchArm, indent int) {
+	if arm == nil {
+		return
+	}
+	head := arm.Pos()
+	switch {
+	case arm.Wild != nil:
+		p.write(arm.Wild.Name)
+		head = arm.Wild.End()
+	case arm.Bare:
+		p.expr(arm.Pattern, indent+1)
+		head = arm.Pattern.End()
+	case arm.Test != nil:
+		p.write(arm.Test.Op.String() + " ")
+		p.expr(arm.Pattern, indent+1)
+		head = arm.Pattern.End()
+	}
+	if arm.Guard != nil {
+		p.write(" if ")
+		p.expr(arm.Guard, indent+1)
+		head = arm.Guard.End()
+	}
+	p.write(" =>")
+	p.last = head.Line
+	if !arm.Block {
+		if len(arm.Body) == 0 {
+			return
+		}
+		body := arm.Body[0]
+		if body.Pos().Line > head.Line {
+			p.open(body.Pos(), indent+1, indent+1, false, false)
+			p.stmt(body, indent+1)
+		} else {
+			p.write(" ")
+			p.stmt(body, indent)
+		}
+		return
+	}
+	p.write(" {")
+	closing := before(arm.End())
+	if len(arm.Body) == 0 && !p.commentBefore(closing) {
+		p.write("}")
+		p.last = arm.End().Line
+		return
+	}
+	for i, b := range arm.Body {
+		p.open(b.Pos(), indent+1, indent+1, i > 0, true)
+		p.stmt(b, indent+1)
+	}
+	p.close(closing, indent, indent+1, len(arm.Body) > 0)
+	p.write("}")
+	p.last = arm.End().Line
 }
 
 // oneLine reports whether a rule keeps its one-line form.
@@ -352,28 +436,34 @@ func (p *printer) decl(d ast.Decl) {
 // decision prints a decision in the current syntax, whichever one it was
 // written in: `reason` first, then the payload fields in declaration
 // order, one per line. A legacy decision's reasons go on one line, broken
-// only where a comment sat between two of them.
+// only where a comment sat between two of them. The `any` of an open
+// reason list prints like a reason, in the last place, where the parser
+// requires it.
 func (p *printer) decision(d *ast.DecisionDecl) {
 	if d == nil {
 		return
 	}
-	if len(d.Reasons) == 0 {
+	reasons := d.Reasons
+	if d.Open != nil {
+		reasons = append(slices.Clip(reasons), d.Open)
+	}
+	if len(reasons) == 0 {
 		return
 	}
 	p.write("decision " + d.Name.Name + " {")
 	p.last = d.Name.End().Line
 
-	split := func(i int) bool { return d.Reasons[i].Pos().Line > d.Reasons[i-1].End().Line }
-	from := d.Reasons[0].Pos()
+	split := func(i int) bool { return reasons[i].Pos().Line > reasons[i-1].End().Line }
+	from := reasons[0].Pos()
 	if d.Legacy {
-		split = func(i int) bool { return p.commentBefore(d.Reasons[i].Pos()) }
+		split = func(i int) bool { return p.commentBefore(reasons[i].Pos()) }
 	} else {
 		from = d.ReasonName.Pos()
 	}
-	items := []item{{from: from, to: d.Reasons[len(d.Reasons)-1].End(), print: func() {
+	items := []item{{from: from, to: reasons[len(reasons)-1].End(), print: func() {
 		p.open(from, 1, 1, false, true)
 		p.write("reason: ")
-		p.alternatives(d.Reasons, 2, split)
+		p.alternatives(reasons, 2, split)
 	}}}
 	for _, f := range d.Fields {
 		to := f.Type.End()

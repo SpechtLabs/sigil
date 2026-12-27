@@ -74,14 +74,14 @@ Helix and Zed load tree-sitter grammars from a Git repository and a subdirectory
 | --- | --- |
 | `@function` | A rule (`when`), and a host function's declaration (`fn`) |
 | `@class` | A document, a struct type and a decision |
-| `@conditional` | A rule: its condition, and its body |
-| `@block` | A rule body, a struct type's fields, a decision's body |
-| `@loop` | A quantifier (`any`, `all`) or a filter, and its body |
-| `@call` | A decision constructor, a policy invocation, a host function call |
-| `@parameter` | An argument, a function's parameter type, an imported name |
+| `@conditional` | A rule: its condition, and its body. A match, and each of its arms: the pattern, the guard and the body |
+| `@block` | A rule body, the arms of a match, a struct type's fields, a decision's body |
+| `@loop` | A quantifier (`any`, `all`), a filter or a collect, and its body |
+| `@call` | A decision constructor, a policy invocation, a host function call, a struct value |
+| `@parameter` | An argument, a struct value's field, a function's parameter type, an imported name |
 | `@statement` | A statement of a policy or module, a declaration of a kind |
 | `@assignment` | A `let`, and a param or payload field with a default |
-| `@regex` | The pattern after `matches` |
+| `@regex` | The pattern after `matches`, in an expression or in a match arm |
 | `@number`, `@comment` | Number and duration literals, comments |
 
 ## Where the tree is more lenient than the parser
@@ -89,9 +89,12 @@ Helix and Zed load tree-sitter grammars from a Git repository and a subdirectory
 An editor needs a tree for text that doesn't check yet, so the grammar accepts some things the Go parser reports, and leaves them to it:
 
 - Comparisons chain, and `or` and `xor` mix, grouped as left-associative operators.
-- A quantifier or filter can be an operand of any operator, as in `x == all r in xs: p`, and a quantifier's range and a map key can be any expression.
+- A quantifier, filter or collect can be an operand of any operator, as in `x == all r in xs: p`, and a quantifier's range and a map key can be any expression.
+- A match arm's pattern can be any expression, as in `a == b => deny(reason: x)`, where the parser takes one value or one operator and its operand.
 - A module can hold any statement, a rule body can hold `use` and `param`, and `use` can come after other statements.
 - Whitespace may surround the dots of a dotted name such as `deploy.common`.
 - The lexer's checks on literals: a duration's units, in order, each once, and an integer's range.
 
 One place reads differently: in a decision body, a payload field's default ends before an operator at the level of a comparison or looser, so that a field named like a keyword operator (`in: string`) starts the next field. The Go parser looks ahead for the `:` instead. A default must be a constant, which only literals, `+` and `-` make, so the two never disagree on a kind that checks.
+
+Another reads `_` differently: at the start of a match arm it is always the wildcard, so an arm whose pattern is an expression that starts with a value named `_`, such as `_ + 1 => ...`, is an error in the tree. The Go parser reads `_` as the wildcard only before `=>` or `if`.

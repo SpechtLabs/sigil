@@ -1,0 +1,38 @@
+// A reason list that ends in `any`, or is `any` alone, is open: policies
+// construct the decision with reasons of their own.
+kind Routing version 1
+
+input model: string
+
+decision route {
+  reason: no_rule_matched | pinned | any
+  target: string = "default"
+}
+
+decision deny {
+  reason: any
+}
+
+decision hold {
+  reason: quota_exhausted
+    | any
+}
+
+collect one
+precedence deny > hold > route
+precedence route: pinned > no_rule_matched
+
+default route(reason: no_rule_matched)
+
+---
+
+// Joined onto one line, `any` still ends the list before the next field.
+kind Joined version 1 decision route { reason: any target: string = "default" } decision deny { reason: blocked | any } collect all
+
+---
+
+policy routing.main: Routing@1
+
+when model == "sol" {
+  route(reason: fill_bedrock_quota, target: "bedrock")
+}

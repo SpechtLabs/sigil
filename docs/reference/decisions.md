@@ -23,7 +23,7 @@ A constructor builds a value. Nothing runs, nothing returns early, and later rul
 
 Constructors may only appear:
 
-- directly inside a `when` body, as a statement, and
+- directly inside a `when` body or as the body of a [`match`](/reference/policy-files/#match) arm, as a statement, and
 - in the kind's [`default`](#the-default-decision) and [`conflict`](#the-conflict-outcome) declarations.
 
 | Rule                                                                         | Otherwise                           |
@@ -50,6 +50,7 @@ Every constructor names one reason, with `reason:`.
 | --------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
 | `reason:` is passed exactly once                                                              | Compile error that lists the decision's reasons                       |
 | The value is a bare name the kind declares on that decision, never a string or computed       | Compile error with a did-you-mean hint                                |
+| On a decision with an [open reason list](#reasons-a-policy-declares), the value is any bare name | Compile error for a string, a computed value or a keyword          |
 | The reason is labeled. A positional first argument, `deny(soak_too_short)`, isn't accepted    | Compile error whose help is the labeled call; `sigil fmt` rewrites it |
 | `reason:` may come anywhere among the arguments: `approve(bake: 2h, reason: release_manager)` |                                                                       |
 
@@ -86,6 +87,39 @@ deploy/guardrails.sigil:16:8: error: the reason is a named argument
 
 Why every argument is named: [Why arguments are named](/understanding/language-choices/#why-arguments-are-named).
 
+### Reasons a policy declares
+
+A kind may leave a decision's reason list open with `any`; see [Open reason lists](/reference/kind-files/#open-reason-lists). A policy then names a reason the kind declares, or one of its own:
+
+```sigil
+when tenant == "bank" {
+  route(reason: must_not_be_stored, target: "bedrock")
+}
+
+when model == "legacy" {
+  route(reason: pinned, target: "azure")
+}
+```
+
+With `reason: pinned | no_rule_matched | any` on `route`, `pinned` is the kind's reason and `must_not_be_stored` is the policy's.
+
+- Using a reason declares it. There's no statement that lists a policy's reasons.
+- The reason is still required, still labeled, and still a bare name. A string, a computed value and a keyword are compile errors, as on a closed decision.
+- Two constructors that spell a reason the same way name the same reason, in one policy or across the policies of a bundle. They [fold](/reference/evaluation/#resolution) like any two candidates with one decision, reason and payload.
+- A reason the kind declares outranks every reason a policy declares, when the kind ranks the decision's reasons. Reasons that policies declare rank the same, so two of them at the top rank are a conflict under `collect one`.
+- An assert names it like a declared reason: `route.must_not_be_stored in outcome`, or `outcome.route.must_not_be_stored` for the candidates; see [Decision values and outcome](/reference/expressions/#decision-values-and-outcome).
+- The host reads it as a string, in `Result.Reason`. In Go, `Decision[T].OpenReason` gives a handle to compare against; see [Decisions and reasons](/reference/go-api/#decisions-and-reasons).
+- The checker can't catch a misspelled reason here, since every name is allowed. The [`similar-reason`](/reference/lints/#similar-reason) lint warns when a reason is one edit away from another reason of the decision.
+- A policy whose constructors of the decision all give one reason says nothing with it. The [`shared-reason`](/reference/lints/#shared-reason) lint warns from three constructors on.
+
+```text
+gateway/routes.sigil:16:17: error: decision reason must be a bare name
+   |
+16 |   block(reason: "sandbox has no models")
+   |                 ^^^^^^^^^^^^^^^^^^^^^^^
+   = help: reasons are bare names, not strings; block takes any reason
+```
+
 To carry text computed from the input next to the reason, see [Add text computed from the input](/guides/patterns/#add-text-computed-from-the-input).
 
 ## The payload
@@ -115,7 +149,7 @@ payments/production.sigil:18:33: error: decision approve has no payload field "b
 default deny(reason: no_rule_matched)
 ```
 
-The kind's `default` is a constructor with the same reason and payload rules, except that every payload value must be a constant; the declaration is on [Kind files](/reference/kind-files/#default).
+The kind's `default` is a constructor with the same reason and payload rules, except that every payload value must be a constant and that the reason is one the kind declares, on an open decision too; the declaration is on [Kind files](/reference/kind-files/#default).
 
 ## The conflict outcome
 

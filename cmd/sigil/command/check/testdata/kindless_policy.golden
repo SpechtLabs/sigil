@@ -1,0 +1,16 @@
+testdata/kindless/bundle.sigil:36:5 (shared.limits): error: `deploy.soak` is written against kind Gate, and shared.limits has no kind
+   |
+36 | use deploy.soak
+   |     ^^^^^^^^^^^
+   = help: a module without a kind can be imported by every kind, so it imports only modules without a kind; give this module the kind, `module <name>: Kind@N`, or move what it needs to a module without one
+
+testdata/kindless/bundle.sigil:38:20 (shared.limits): error: unknown name `soak`
+   |
+38 | pub let min_soak = soak
+   |                    ^^^^
+   = help: a module without a kind holds constants: literals, its own lets and the lets of other modules without a kind; inputs, enum values and host functions come from a kind, so name it in the header, `module <name>: Kind@N`
+
+✗ checked 1 file, 2 errors
+--- error ---
+check found 2 errors
+advice: each diagnostic above says where the problem is and how to fix it

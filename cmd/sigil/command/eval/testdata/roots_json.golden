@@ -1,0 +1,32 @@
+{
+  "policy": "roots:Gate",
+  "decision": "deny",
+  "reason": "soak_too_short",
+  "outcome": [
+    {
+      "decision": "deny",
+      "reason": "soak_too_short",
+      "policy": "deploy.guardrails",
+      "position": "../check/testdata/roots/deploy/guardrails.sigil:6:3"
+    }
+  ],
+  "trace": [
+    {
+      "decision": "deny",
+      "reason": "soak_too_short",
+      "policy": "deploy.guardrails",
+      "position": "../check/testdata/roots/deploy/guardrails.sigil:6:3",
+      "conditions": [
+        "soak \u003c min_soak"
+      ],
+      "outcome": true
+    },
+    {
+      "decision": "approve",
+      "reason": "platform",
+      "policy": "deploy.platform",
+      "position": "../check/testdata/roots/deploy/platform.sigil:6:3"
+    }
+  ]
+}
+--- ok ---

@@ -43,6 +43,7 @@ type request struct {
 	src    project.Sources
 	input  string   // --input: a file, "-" for stdin, or empty to read stdin unless terminal is set
 	policy string   // --policy: the root's name; empty for the bundle's only policy
+	roots  string   // --roots: the kind whose roots are evaluated together, instead of one policy
 	config string   // --config: the configuration file whose kinds: to load; the nearest one when empty
 	stubs  string   // --stubs: a file of stubs; empty for none
 	stub   []string // --stub: NAME=VALUE stubs, applied after the file's in order
@@ -76,7 +77,9 @@ Every PATH is a file, a directory, or "-" for stdin, and a file may hold several
 documents; with no PATH, eval reads the current directory. A directory
 contributes every .sigil file below it. All documents from all paths form one
 bundle, indexed by the names in their headers. If the bundle holds exactly one policy,
-that policy is evaluated; otherwise --policy names the one to evaluate.
+that policy is evaluated; otherwise --policy names the one to evaluate, or
+--roots the kind whose roots are evaluated together, as a host's LoadRoots loads
+them. A root's param needs a default, since eval binds none.
 
 Each document's header names its kind, and the kind is found among the
 inputs: a kind file among the paths, or a kind document in the same file as the
@@ -109,6 +112,9 @@ sigil eval --kind deploy_approval.sigil --input release.json gate.sigil
 
 # Pick the root policy from the documents in two directories and the kind file
 sigil eval --input release.json --policy payments.production deploy_approval.sigil deploy/ payments/
+
+# Evaluate every root of a kind together, as a host that loads them with LoadRoots does
+sigil eval --input release.json --roots DeployApproval
 
 # Pipe the input in, as JSON or YAML, and read the policies from the current directory
 yq '.release' request.yaml | sigil eval --policy payments.production
@@ -146,7 +152,10 @@ func addFlags(cmd *cobra.Command) {
 	_ = cmd.MarkFlagFilename("input", "json", "yaml", "yml")
 	_ = cmd.MarkFlagFilename("config", "yaml")
 	_ = cmd.MarkFlagFilename("stubs", "yaml", "yml", "json")
+	cmd.Flags().String("roots", "", "Kind whose roots are evaluated together, as a host's LoadRoots loads them: every policy of the kind that no other policy invokes")
+	cmd.MarkFlagsMutuallyExclusive("policy", "roots")
 	_ = cmd.RegisterFlagCompletionFunc("policy", complete.Policies)
+	_ = cmd.RegisterFlagCompletionFunc("roots", complete.Kinds)
 }
 
 func run(ctx context.Context, out io.Writer, o *options, req request) humane.Error {
@@ -213,6 +222,7 @@ func newRequest(cmd *cobra.Command, args []string) request {
 	kindFiles, _ := cmd.Flags().GetStringSlice("kind")
 	input, _ := cmd.Flags().GetString("input")
 	name, _ := cmd.Flags().GetString("policy")
+	roots, _ := cmd.Flags().GetString("roots")
 	configFile, _ := cmd.Flags().GetString("config")
 	stubsFile, _ := cmd.Flags().GetString("stubs")
 	stubs, _ := cmd.Flags().GetStringArray("stub")
@@ -220,6 +230,7 @@ func newRequest(cmd *cobra.Command, args []string) request {
 		src:      project.Sources{Paths: args, Kinds: kindFiles, Stdin: cmd.InOrStdin()},
 		input:    input,
 		policy:   name,
+		roots:    roots,
 		config:   configFile,
 		stubs:    stubsFile,
 		stub:     stubs,
@@ -252,6 +263,9 @@ func compile(o *options, req request, src project.Sources) (*project.Kind, *eval
 // the compiled policy. Only the policy and what it uses have to check.
 func compileRoot(p *project.Project, req request) (*project.Kind, *eval.Policy, humane.Error) {
 	p.Check()
+	if req.roots != "" {
+		return compileRoots(p, req)
+	}
 	root, err := project.Root(p.Policies(), req.policy)
 	if err != nil {
 		// Without a root there's no scope, and the policy asked for may be
@@ -277,6 +291,35 @@ func compileRoot(p *project.Project, req request) (*project.Kind, *eval.Policy, 
 		return nil, nil, pretty.Diagnose(p.Resolve(errs), p.SourceOf, "the policy doesn't compile, so nothing was evaluated", "fix the errors above; sigil check reports every problem in a bundle at once")
 	}
 	return g.Kind, prog, nil
+}
+
+// compileRoots compiles the roots of the kind req names in p together,
+// as a host's LoadRoots does, with the stubs req names, and returns the
+// kind and the compiled policy. Only the kind's policies and what they
+// use have to check.
+func compileRoots(p *project.Project, req request) (*project.Kind, *eval.Policy, humane.Error) {
+	const advice = "fix the errors above; sigil check reports every problem in a bundle at once"
+	u, err := p.UnionOf(req.roots)
+	if err != nil {
+		// The kind's policies may be missing because their documents or
+		// the kind don't check.
+		if errs := p.Errors(); errs != nil && p.WrittenAgainst(req.roots) {
+			return nil, nil, pretty.Diagnose(p.Resolve(errs), p.SourceOf, "the bundle doesn't check, so nothing was evaluated", advice)
+		}
+		return nil, nil, err
+	}
+	if errs := u.Scope.Keep(p.Errors()); errs != nil {
+		return nil, nil, pretty.Diagnose(errs, p.SourceOf, "the "+req.roots+" policies don't check, so nothing was evaluated", advice)
+	}
+	binding, err := stubs(u.Group.Kind, req.stubs, req.stub)
+	if err != nil {
+		return nil, nil, err
+	}
+	prog, errs := u.Compile(bundle.Options{Binding: binding})
+	if errs != nil {
+		return nil, nil, pretty.Diagnose(p.Resolve(errs), p.SourceOf, "the roots of "+req.roots+" don't compile, so nothing was evaluated", advice)
+	}
+	return u.Group.Kind, prog, nil
 }
 
 // stubs returns the binding the policy compiles with: the kind's, with

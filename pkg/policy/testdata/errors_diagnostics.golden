@@ -1,4 +1,4 @@
-== compile p ==
+== compile everything ==
 6:6 (p): error: `!=` isn't defined for list<string>
   |
 6 | when actor.regions != [] {

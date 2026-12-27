@@ -1,0 +1,30 @@
+[
+  {
+    "file": "testdata/roots/gate_test.yaml",
+    "policy": "roots:Gate",
+    "cases": [
+      {
+        "name": "a short soak is denied by one root",
+        "line": 5,
+        "passed": true
+      },
+      {
+        "name": "a soaked platform release is approved by another",
+        "line": 10,
+        "passed": true
+      }
+    ]
+  },
+  {
+    "file": "testdata/roots/grant_test.yaml",
+    "policy": "roots:Grant",
+    "cases": [
+      {
+        "name": "the platform team writes",
+        "line": 3,
+        "passed": true
+      }
+    ]
+  }
+]
+--- ok ---

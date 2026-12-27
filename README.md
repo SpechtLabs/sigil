@@ -126,7 +126,7 @@ Nothing about the language is specific to alerts. The same constructs decide fea
 ## Design goals
 
 - **Readable on first contact.** Terse is fine; Rego-style logic programming isn't.
-- **Finite and halting by design.** No loops, no recursion, no user-defined functions. Quantifiers and filters range over finite collections. Host functions must terminate, and a deadline stops an evaluation that runs long.
+- **Finite and halting by design.** No loops, no recursion, no user-defined functions. Quantifiers, filters and collects range over finite collections. Host functions must terminate, and a deadline stops an evaluation that runs long.
 - **Typed against the host's contract.** Unknown fields, misspelled enum values, type mismatches and wrong payload keys fail at compile time. A typo can't silently switch a deny rule off.
 - **Self-describing decisions.** A mandatory, literal reason on every decision, plus a typed payload the host acts on.
 - **Composable from day one.** Typed `param`s, `use` imports and policy invocation replace text templating for per-team variants, and `sigil explain` flattens any composition back into the rules it adds up to.
@@ -138,7 +138,7 @@ Out of scope: general computation, reimplementations of the evaluator in other l
 
 ## How evaluation works
 
-Every `when` block is evaluated, independently and in no particular order. Each decision constructor reached becomes a candidate, and the candidate whose decision ranks highest in the kind's `precedence` wins. If nothing fires, the kind's `default` applies. Rule order never changes the outcome: candidates of the same decision rank by the reasons the kind declares, equal ones fold into one, and a contradiction the kind hasn't ranked is a conflict error rather than a pick by position. There's no `else`: `when not x` says the same thing without implying order.
+Every `when` block is evaluated, independently and in no particular order. Each decision constructor reached becomes a candidate, and the candidate whose decision ranks highest in the kind's `precedence` wins. If nothing fires, the kind's `default` applies. Rule order never changes the outcome: candidates of the same decision rank by the reasons the kind declares, equal ones fold into one, and a contradiction the kind hasn't ranked is a conflict error rather than a pick by position. There's no `else`: `when not x` says the same thing without implying order. The one ordered construct is `match`, which tries the arms of a single block top to bottom and applies the first that fits; the candidate it produces is ranked like any other.
 
 ```mermaid
 flowchart LR

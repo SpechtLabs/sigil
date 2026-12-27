@@ -29,6 +29,7 @@ type Suite struct {
 	Stubs  stub.Set `yaml:"stubs"`  // the host functions every case stubs; nil for none
 	File   string   `yaml:"-"`      // the file's path, which input files are read relative to
 	Policy string   `yaml:"policy"` // the root policy the cases evaluate
+	Roots  string   `yaml:"roots"`  // instead of Policy: the kind whose roots the cases evaluate together
 	Cases  []*Case  `yaml:"cases"`
 }
 
@@ -42,10 +43,14 @@ type Case struct {
 	Line      int      `yaml:"-"` // the case's line in the test file, 0 when unknown
 }
 
-// Expect is what a case expects. Exactly one of the four forms is set:
-// Decision and Reason, with an optional Payload; Outcome; Asserts; or
-// Error.
+// Expect is what a case expects. Exactly one of the five forms is set:
+// Decision and Reason, with an optional Payload; Outcome; OutcomeInOrder;
+// Asserts; or Error.
 type Expect struct {
+	// OutcomeInOrder is the outcome entry by entry, in the order the
+	// host reads it; a pointer, like Outcome.
+	OutcomeInOrder *[]Entry `yaml:"outcome_in_order"`
+
 	Error    *string        `yaml:"error"`   // text the runtime error's message contains; a pointer, so `error: ""` is caught
 	Payload  map[string]any `yaml:"payload"` //nolint:emptyinterface // payload values, as YAML decoded them
 	Outcome  *[]Entry       `yaml:"outcome"` // a pointer, so `outcome: []` expects an empty outcome
@@ -73,7 +78,8 @@ func IsTestFile(name string) bool {
 
 // Parse reads a test file. Keys the format doesn't define are errors,
 // so a misspelled `expect` doesn't silently expect nothing. A null case
-// or a missing `policy:` is an error too. Stubs of the wrong shape (see
+// is an error too, and so is a file without `policy:` or `roots:`, or
+// with both. Stubs of the wrong shape (see
 // [stub.Parse]) are reported together, the file's and every case's, as
 // [Errors] sorted by line; any other error is an *[Error]. Parse checks
 // only the file's shape; [Suite.Validate] checks it against the kind.
@@ -89,7 +95,7 @@ func Parse(file string, src []byte) (*Suite, humane.Error) {
 			_ = yaml.Unmarshal(src, &root)
 			return nil, stubErrors(file, &root)
 		}
-		return nil, &Error{File: file, Msg: "not a valid test file: " + yamlMessage(err), Help: "a test file holds `policy:` and a list of `cases:`, each with `name`, `input` or `input_file`, and `expect`"}
+		return nil, &Error{File: file, Msg: "not a valid test file: " + yamlMessage(err), Help: "a test file holds `policy:` or `roots:`, and a list of `cases:`, each with `name`, `input` or `input_file`, and `expect`"}
 	}
 	for i, c := range s.Cases {
 		if c == nil {
@@ -100,10 +106,23 @@ func Parse(file string, src []byte) (*Suite, humane.Error) {
 	if err := yaml.Unmarshal(src, &root); err == nil {
 		lines(&root, s)
 	}
-	if s.Policy == "" {
-		return nil, &Error{File: file, Msg: "the test file names no policy", Help: "add `policy: <name>` for the policy its cases evaluate"}
+	switch {
+	case s.Policy != "" && s.Roots != "":
+		return nil, &Error{File: file, Msg: "the test file names a policy and the roots of a kind", Help: "keep `policy: <name>` to evaluate one policy, or `roots: <Kind>` to evaluate every root of the kind together"}
+	case s.Policy == "" && s.Roots == "":
+		return nil, &Error{File: file, Msg: "the test file names no policy", Help: "add `policy: <name>` for the policy its cases evaluate, or `roots: <Kind>` for every root of a kind together"}
 	}
 	return s, nil
+}
+
+// Target returns what the cases evaluate, as results name it: the
+// policy, or "roots:" followed by the kind whose roots they evaluate
+// together.
+func (s *Suite) Target() string {
+	if s.Roots != "" {
+		return "roots:" + s.Roots
+	}
+	return s.Policy
 }
 
 // Validate checks the suite's expectations against the kind: declared
@@ -194,6 +213,9 @@ func (e *Expect) check(k *kind.Kind) []*Error {
 	if e.Outcome != nil {
 		forms++
 	}
+	if e.OutcomeInOrder != nil {
+		forms++
+	}
 	if e.Asserts != nil {
 		forms++
 	}
@@ -203,10 +225,12 @@ func (e *Expect) check(k *kind.Kind) []*Error {
 	collect := k.Collect == kind.CollectAll
 	switch {
 	case forms != 1:
-		errorf("expect a decision with its reason, an outcome for a collect all kind, the asserts that fail, or the runtime error the evaluation fails with", "case must expect exactly one of decision, outcome, asserts and error")
+		errorf("expect a decision with its reason, an outcome for a collect all kind, in any order or in order, the asserts that fail, or the runtime error the evaluation fails with", "case must expect exactly one of decision, outcome, outcome_in_order, asserts and error")
 		return errs
 	case e.Outcome != nil && !collect:
 		errorf("a collect one kind decides once; expect `decision:` and `reason:`", "outcome is for collect all kinds, and %s collects one", k.Name)
+	case e.OutcomeInOrder != nil && !collect:
+		errorf("a collect one kind decides once, so there's no order to check; expect `decision:` and `reason:`", "outcome_in_order is for collect all kinds, and %s collects one", k.Name)
 	case e.Decision != "" && collect:
 		errorf("a collect all kind returns every decision that fired; list them under `outcome:`", "%s collects all, so expect an outcome", k.Name)
 	case e.Asserts != nil && len(e.Asserts) == 0:
@@ -217,19 +241,18 @@ func (e *Expect) check(k *kind.Kind) []*Error {
 	if e.Error != nil {
 		return errs
 	}
-	if e.Outcome == nil && e.Asserts == nil {
+	if e.Outcome == nil && e.OutcomeInOrder == nil && e.Asserts == nil {
 		errs = append(errs, entryErrors(k, Entry{Decision: e.Decision, Reason: e.Reason, Payload: e.Payload})...)
 	}
-	if e.Outcome != nil {
-		for _, en := range *e.Outcome {
-			errs = append(errs, entryErrors(k, en)...)
-		}
+	for _, en := range slices.Concat(derefEntries(e.Outcome), derefEntries(e.OutcomeInOrder)) {
+		errs = append(errs, entryErrors(k, en)...)
 	}
 	return errs
 }
 
 // entryErrors checks that an expected entry names a declared decision,
-// reason and payload fields.
+// reason and payload fields. An open decision takes a reason it doesn't
+// declare, as it does in a policy.
 func entryErrors(k *kind.Kind, en Entry) []*Error {
 	names := make([]string, len(k.Decisions))
 	for i, d := range k.Decisions {
@@ -242,8 +265,12 @@ func entryErrors(k *kind.Kind, en Entry) []*Error {
 	case d == nil:
 		return []*Error{{Msg: fmt.Sprintf("the kind has no decision %q", en.Decision), Help: hint(en.Decision, names)}}
 	case en.Reason == "":
-		return []*Error{{Msg: fmt.Sprintf("expected %s has no reason", en.Decision), Help: "asserting the reason catches a decision made for the wrong reason; " + d.Name + " declares: " + strings.Join(d.Reasons, ", ")}}
-	case !d.HasReason(en.Reason):
+		return []*Error{{Msg: fmt.Sprintf("expected %s has no reason", en.Decision), Help: "asserting the reason catches a decision made for the wrong reason; " + d.Declares()}}
+	case d.Open && !d.TakesReason(en.Reason):
+		// An open decision takes any reason a policy can write, so only a
+		// name no policy can write is wrong here.
+		return []*Error{{Msg: fmt.Sprintf("decision %s can't have the reason %q", d.Name, en.Reason), Help: "a reason is a plain identifier, not a keyword; " + d.Declares()}}
+	case !d.TakesReason(en.Reason):
 		return []*Error{{Msg: fmt.Sprintf("decision %s has no reason %q", d.Name, en.Reason), Help: hint(en.Reason, d.Reasons)}}
 	}
 	var errs []*Error

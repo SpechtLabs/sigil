@@ -34,11 +34,16 @@ func (c *Checker) Policy(doc *ast.PolicyDoc, k *kind.Kind) {
 	lets := letsOf(doc.Stmts)
 	c.lets(lets, env)
 	c.pubLets(lets)
-	defer func() { c.exported = c.buildExported(doc.Name.String(), false, env, doc.Stmts) }()
+	defer func() {
+		c.exported = c.buildExported(doc.Name.String(), false, env, doc.Stmts)
+		c.exported.Against = k.Name
+	}()
 	for _, s := range doc.Stmts {
 		switch s := s.(type) {
 		case *ast.WhenStmt:
 			c.when(s, env)
+		case *ast.MatchStmt:
+			c.match(s, env)
 		case *ast.AssertStmt:
 			c.assert(s, env)
 		case *ast.CallStmt:
@@ -50,8 +55,20 @@ func (c *Checker) Policy(doc *ast.PolicyDoc, k *kind.Kind) {
 // Module checks a module document against k, as [Checker.Policy] does a
 // policy. A module holds only imports and lets, and [Checker.Exported]
 // afterwards holds its pub lets.
+//
+// A module without a kind, `module name`, is checked against no kind at
+// all, whatever k is: it sees no inputs, enum values, host functions or
+// types, so its lets hold constants, and it imports only other modules
+// without a kind. Every kind's documents can then import it.
 func (c *Checker) Module(doc *ast.ModuleDoc, k *kind.Kind) {
-	if doc == nil || !c.checkKind(doc.Kind, doc.Pin, k) {
+	if doc == nil {
+		return
+	}
+	if doc.Kind == nil && doc.Name != nil {
+		k = &kind.Kind{}
+		c.kindless, c.older = doc.Name.String(), false
+		defer func() { c.kindless = "" }()
+	} else if !c.checkKind(doc.Kind, doc.Pin, k) {
 		return
 	}
 	env := NewEnv(k)
@@ -62,6 +79,10 @@ func (c *Checker) Module(doc *ast.ModuleDoc, k *kind.Kind) {
 	c.lets(doc.Lets, env)
 	c.pubLets(doc.Lets)
 	c.exported = c.buildExported(doc.Name.String(), true, env, nil)
+	c.exported.Kindless = doc.Kind == nil
+	if doc.Kind != nil {
+		c.exported.Against = k.Name
+	}
 }
 
 // checkKind reports a document written for another kind, and a pin the
@@ -289,7 +310,7 @@ type letState struct {
 // types each one, following references to other lets as it meets them so
 // declaration order doesn't matter. A let that reaches itself is a cycle,
 // reported once at the let that closes it. A let named like one in another
-// `when` body is an error even though the two scopes don't overlap: names
+// `when` body or match arm is an error even though the two scopes don't overlap: names
 // are unique per document, so a trace can name every let unambiguously.
 func (c *Checker) lets(lets []*ast.LetStmt, env *Env) {
 	for _, l := range lets {
@@ -297,7 +318,7 @@ func (c *Checker) lets(lets []*ast.LetStmt, env *Env) {
 		if other, taken := c.letStates[name]; taken && other.env != env {
 			if _, visible := env.Lookup(name); !visible {
 				c.errorf(l.Name, "let names are unique in a document, so a trace can name each one; rename one of them",
-					"`%s` is already the name of a let in another `when` body", name)
+					"`%s` is already the name of a let in another `when` body or match arm", name)
 				env.names[name] = Binding{Entity: Let, Type: types.Invalid, Decl: l.Name}
 				continue
 			}
@@ -381,14 +402,72 @@ func (c *Checker) when(s *ast.WhenStmt, env *Env) {
 		c.scope(env, s.Cond.End(), s.End(), false)
 		c.lets(lets, env)
 	}
-	for _, inner := range s.Body {
+	c.body(s.Body, env)
+}
+
+// body checks the statements of a `when` body or of a match arm, whose
+// lets the caller has declared.
+func (c *Checker) body(stmts []ast.Stmt, env *Env) {
+	for _, inner := range stmts {
 		switch inner := inner.(type) {
 		case *ast.WhenStmt:
 			c.when(inner, env)
+		case *ast.MatchStmt:
+			c.match(inner, env)
 		case *ast.AssertStmt:
 			c.assert(inner, env)
 		case *ast.CallStmt:
 			c.callStmt(inner, env)
+		}
+	}
+}
+
+// match checks a match: the subject once, then each arm's pattern against
+// it, as the comparison the pattern stands for, the arm's bool guard and
+// its body. An arm's lets are visible in its body only. An arm after a
+// wildcard without a guard can never fit, so it's reported.
+func (c *Checker) match(s *ast.MatchStmt, env *Env) {
+	subject := c.Expr(s.Subject, env)
+	var catchAll *ast.MatchArm
+	for _, arm := range s.Arms {
+		if catchAll != nil {
+			c.errorf(arm, fmt.Sprintf("the arm `%s` on line %d fits every subject; move this arm above it or remove it", ast.ArmString(catchAll), catchAll.Pos().Line),
+				"this arm can never fit")
+			catchAll = nil
+		}
+		if arm.Test != nil && subject != types.Invalid {
+			c.armTest(arm, env)
+		}
+		if arm.Guard != nil {
+			c.ExprAs(arm.Guard, env, types.Bool)
+		}
+		if arm.Wild != nil && arm.Guard == nil {
+			catchAll = arm
+		}
+		inner := env
+		if lets := letsOf(arm.Body); len(lets) > 0 {
+			inner = env.Child()
+			c.scope(inner, arm.Pos(), arm.End(), false)
+			c.lets(lets, inner)
+		}
+		c.body(arm.Body, inner)
+	}
+}
+
+// armTest checks an arm's pattern as the comparison it stands for. The
+// comparison starts at the match's subject, lines above the arm, so a
+// diagnostic about it as a whole is moved to the pattern, where the fix
+// is.
+func (c *Checker) armTest(arm *ast.MatchArm, env *Env) {
+	before := len(c.errs)
+	c.ExprAs(arm.Test, env, types.Bool)
+	for _, e := range c.errs[before:] {
+		if e.Pos != arm.Test.Pos() {
+			continue
+		}
+		e.Pos, e.End = arm.Pos(), arm.Pattern.End()
+		if arm.Bare && e.Help == "" {
+			e.Help = fmt.Sprintf("a pattern without an operator is compared with the subject for equality, `%s == %s`", ast.Sprint(arm.Test.X), ast.Sprint(arm.Pattern))
 		}
 	}
 }
@@ -484,14 +563,23 @@ func (c *Checker) constructor(s *ast.CallStmt, env *Env) {
 
 // reasonArg checks the reason a constructor, or a kind's default, gives
 // decision d: the named argument `reason:`, in any position, holding a
-// bare name d declares. The name is a reason, not a value, so it's never
-// resolved against the document's names. A reason written first without
-// its label is the old form, and the error spells out the call with the
-// label. It returns the reason's name, or nil after reporting what's
-// wrong. env is nil for the default, which has no document around it.
+// bare name d declares, or on an open decision any bare name. The name is
+// a reason, not a value, so it's never resolved against the document's
+// names. A reason written first without its label is the old form, and
+// the error spells out the call with the label. It returns the reason's
+// name, or nil after reporting what's wrong. env is nil for the default
+// and the conflict outcome, which have no document around them; a kind
+// names only the reasons it declares, so there an open decision takes no
+// other reason either.
 func (c *Checker) reasonArg(s *ast.CallStmt, d *kind.Decision, env *Env) *ast.Ident {
-	// The help that lists the reasons is only built for an error.
-	declares := func() string { return d.Name + " declares: " + strings.Join(d.Reasons, ", ") }
+	// The helps are only built for an error.
+	declares := d.Declares
+	rule := "a reason is one of the names the kind declares"
+	names := "reasons are declared names, not strings"
+	if d.Open {
+		rule = "a reason is a bare name, never computed"
+		names = "reasons are bare names, not strings"
+	}
 	var named *ast.NamedArg
 	for _, arg := range s.Args {
 		switch {
@@ -512,19 +600,22 @@ func (c *Checker) reasonArg(s *ast.CallStmt, d *kind.Decision, env *Env) *ast.Id
 	}
 	switch r := named.Value.(type) {
 	case *ast.Ident:
-		if d.HasReason(r.Name) {
+		if d.HasReason(r.Name) || d.Open && env != nil {
 			c.record(r, types.Decision)
 			return r
 		}
 		help := declares()
-		if closest, ok := nearest(r.Name, d.Reasons); ok {
+		switch closest, ok := nearest(r.Name, d.Reasons); {
+		case ok:
 			help = fmt.Sprintf("did you mean `%s`? %s", closest, declares())
+		case d.Open:
+			help = d.Undeclared(r.Name)
 		}
 		c.errorf(r, help, "decision %s has no reason `%s`", d.Name, r.Name)
 	case *ast.StringLit:
-		help := fmt.Sprintf("reasons are declared names, not strings; %s", declares())
-		if d.HasReason(r.Value) {
-			help = fmt.Sprintf("reasons are declared names, not strings; write `reason: %s`", r.Value)
+		help := fmt.Sprintf("%s; %s", names, declares())
+		if d.HasReason(r.Value) || env != nil && d.TakesReason(r.Value) {
+			help = fmt.Sprintf("%s; write `reason: %s`", names, r.Value)
 		}
 		c.errorf(r, help, "decision reason must be a bare name")
 	case *ast.SelectorExpr:
@@ -532,13 +623,13 @@ func (c *Checker) reasonArg(s *ast.CallStmt, d *kind.Decision, env *Env) *ast.Id
 			c.qualifiedReason(r, d, declares())
 			break
 		}
-		c.errorf(r, fmt.Sprintf("a reason is one of the names the kind declares; put dynamic text in a `detail` field. %s", declares()),
+		c.errorf(r, fmt.Sprintf("%s; put dynamic text in a `detail` field. %s", rule, declares()),
 			"decision reason must be a bare name")
 		if env != nil {
 			c.Expr(r, env)
 		}
 	default:
-		c.errorf(named.Value, fmt.Sprintf("a reason is one of the names the kind declares; put dynamic text in a `detail` field. %s", declares()),
+		c.errorf(named.Value, fmt.Sprintf("%s; put dynamic text in a `detail` field. %s", rule, declares()),
 			"decision reason must be a bare name")
 		if env != nil {
 			c.Expr(named.Value, env)
@@ -574,11 +665,11 @@ func (c *Checker) positionalReason(s *ast.CallStmt, d *kind.Decision, named *ast
 		}
 	}
 	help := "write `" + fixedCall(s, reason) + "`"
-	if !d.HasReason(reason) {
+	if !d.HasReason(reason) && (env == nil || !d.TakesReason(reason)) {
 		if closest, ok := nearest(reason, d.Reasons); ok && reason != "" {
 			help = "write `" + fixedCall(s, closest) + "`"
 		} else {
-			help = fmt.Sprintf("write `%s`; %s declares: %s", fixedCall(s, "<reason>"), d.Name, strings.Join(d.Reasons, ", "))
+			help = fmt.Sprintf("write `%s`; %s", fixedCall(s, "<reason>"), d.Declares())
 		}
 	}
 	c.errorf(s.Positional, help, msg)
@@ -612,7 +703,7 @@ func closestField(d *kind.Decision, name string) (string, bool) {
 func (c *Checker) qualifiedReason(r *ast.SelectorExpr, d *kind.Decision, declares string) {
 	const msg = "a reason is a bare name"
 	name := r.Sel.Name
-	if !d.HasReason(name) {
+	if !d.TakesReason(name) {
 		closest, ok := nearest(name, d.Reasons)
 		if !ok {
 			c.errorf(r, fmt.Sprintf("write `reason: <reason>`; %s", declares), msg)

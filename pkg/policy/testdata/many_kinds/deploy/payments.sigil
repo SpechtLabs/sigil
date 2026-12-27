@@ -1,0 +1,20 @@
+// A root that invokes a policy, which is then not a root itself.
+policy payments.production: DeployApproval@1
+
+use payments.approvals
+
+approvals(team: "payments-sre")
+
+when "release_manager" in actor.roles {
+  approve(reason: release_manager)
+}
+
+---
+
+policy payments.approvals: DeployApproval@1
+
+param team: string
+
+when team in actor.teams {
+  approve(reason: payments_sre, bake: 2h)
+}

@@ -93,7 +93,7 @@ when release.hotfix and not present release.ticket {
 ```
 
 ::: info Optional structs
-A pointer to a struct, say `?Release`, has no literal to use as a fallback. Read its fields with [optional chaining](/reference/expressions/#optional-chaining) instead: `release?.ticket ?? ""` is absent-safe whether the release or the ticket is missing.
+A pointer to a struct, say `?Release`, would need a whole [struct value](/reference/expressions/#struct-values) as a fallback. Read its fields with [optional chaining](/reference/expressions/#optional-chaining) instead: `release?.ticket ?? ""` is absent-safe whether the release or the ticket is missing.
 :::
 
 ## Replace a string field with an enum

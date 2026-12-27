@@ -1,0 +1,7 @@
+policy deploy.platform: Gate@1
+
+use gateway.names.{platform_team}
+
+when team == platform_team {
+  approve(reason: platform)
+}

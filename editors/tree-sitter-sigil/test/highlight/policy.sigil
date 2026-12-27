@@ -98,6 +98,47 @@ let c = [true, false, 0.5, 1h30m, -3, present release.owner]
 //                                ^ operator
 //                                    ^ keyword.operator
 
+let d = collect n in names: Step(upstream: n, until: 80)
+//      ^ keyword.repeat
+//              ^ variable.parameter
+//                ^ keyword.operator
+//                          ^ type
+//                               ^ variable.member
+//                                             ^ variable.member
+//                                                    ^ number
+
+match model.name {
+// <- keyword.conditional
+//         ^ punctuation.delimiter
+//               ^ punctuation.bracket
+  "claude-opus-latest" if "platform" in user.groups => serve(reason: preview, as: "claude-opus-5-7")
+//^ string
+//                     ^ keyword.conditional
+//                                   ^ keyword.operator
+//                                                  ^ operator
+//                                                     ^ constructor
+//                                                                   ^ constant
+//                                                                            ^ variable.parameter
+  like "claude-fable-*" => route(reason: must_not_be_stored, via: ["bedrock-zdr"])
+//^ keyword.operator
+//     ^ string.special
+  matches `^gpt-[0-9]+$` => route(reason: fill_quota, via: both)
+//^ keyword.operator
+//        ^ string.regexp
+  not in known => deny(reason: unknown_model)
+//^ keyword.operator
+//    ^ keyword.operator
+  any in owners => {
+//^ keyword.operator
+//                 ^ punctuation.bracket
+    assert("has_upstream", both != [])
+//  ^ keyword
+  }
+  _ => route(reason: bedrock_first, via: claude)
+//^ character.special
+//  ^ operator
+}
+
 assert("approved", outcome != deny.not_eligible)
 // <- keyword
 //      ^ string
@@ -108,3 +149,13 @@ assert("approved", outcome != deny.not_eligible)
 
 module deploy.common: DeployApproval@1
 // <- keyword.import
+
+---
+
+module gateway.names
+// <- keyword.import
+//     ^ module
+//             ^ module
+
+pub let platform_team = "platform"
+// <- keyword.modifier

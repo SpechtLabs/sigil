@@ -1,0 +1,11 @@
+policy access.engineering: AccessGrant@1
+
+use gateway.names.{platform_team}
+
+when "engineering" in actor.teams {
+  read(reason: engineering_member)
+}
+
+when platform_team in actor.teams {
+  write(reason: platform_member)
+}
