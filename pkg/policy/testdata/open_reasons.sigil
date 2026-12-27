@@ -1,0 +1,23 @@
+// The decisions of the routing kind take reasons this policy declares by
+// using them. A declared reason, `pinned`, outranks them; two of them
+// that fire together tie, which a `collect one` kind reports as a
+// conflict.
+policy p: Routing@1
+
+when "payments" in service.owners {
+  route(reason: must_not_be_stored, target: "bedrock")
+}
+
+when service.tier == "critical" {
+  route(reason: fill_bedrock_quota, target: "bedrock")
+}
+
+when release.hotfix {
+  route(reason: pinned, target: "azure")
+}
+
+when environment == "sandbox" {
+  block(reason: sandbox_has_no_models)
+}
+
+assert("stored", route.must_not_be_stored not in outcome or environment == "production")

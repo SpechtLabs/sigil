@@ -349,11 +349,24 @@ module.exports = grammar({
       '}',
     ),
 
+    // `reason: a | b`, or with `any` in the last place an open list, which
+    // takes the reasons policies declare too: `reason: a | any`, or
+    // `reason: any` alone. The alternatives are written out, since the
+    // parser can't end `_alternatives` before it has seen what follows a `|`.
     reason_field: $ => seq(
       field('name', alias('reason', $.identifier)),
       ':',
-      $._alternatives,
+      choice(
+        field('open', $.any_reason),
+        seq(
+          field('value', $.identifier),
+          repeat(seq('|', field('value', $.identifier))),
+          optional(seq('|', field('open', $.any_reason))),
+        ),
+      ),
     ),
+
+    any_reason: _ => 'any',
 
     // A default ends before an operator at the level of a comparison or
     // looser, so that a field named like one, `in: string`, starts the next

@@ -49,7 +49,7 @@ deploy/guardrails.sigil:12:16: error: decision deny has no reason `soak_to_short
 
 Declaring reasons in the kind also makes each one a compile-time name that other declarations can point at. A kind ranks the reasons of one decision with a scoped `precedence`, an `exclusive` set can name `approve.release_manager` instead of every approve, and an assert can test `approve.release_manager in outcome`. The Go side gets the same guarantee: a reason handle such as `Deny.Reason("no_rule_matched")` panics at init when the decision doesn't declare that name, so a typo stops the program at start instead of compiling into a comparison that never matches.
 
-The cost is that reasons are part of the contract. Adding one changes the kind, like adding a decision, and removing one is a breaking change. Assert reasons are the exception: they're string literals, for reasons [Asserts and decisions](/understanding/asserts/#why-an-assert-reason-is-a-string) gives. Whether they should be declared too is an [open question](/project/open-questions/#reasons-declared-in-the-kind).
+The cost is that reasons are part of the contract. Adding one changes the kind, like adding a decision, and removing one is a breaking change. A kind whose policies need reasons it can't list ahead of time opens the list instead; [When a policy names its own reasons](#when-a-policy-names-its-own-reasons) covers what that gives up. Assert reasons are the exception: they're string literals, for reasons [Asserts and decisions](/understanding/asserts/#why-an-assert-reason-is-a-string) gives. Whether they should be declared too is an [open question](/project/open-questions/#reasons-declared-in-the-kind).
 
 ## Why the reason is the decision's own enum
 
@@ -65,6 +65,38 @@ To a policy, a decision's reasons behave like an enum: a closed set of bare name
 That's why `reason: Reason`, naming an enum the kind declares, is a compile error. Reasons belong to their decision. `deny` and `approve` may both declare `release_manager`, and they're two names, `deny.release_manager` and `approve.release_manager`, each ranked by its own decision's scoped `precedence` and each named in its own `exclusive` sets. A shared type would tie two decisions' reason sets together: a reason added for `deny` would appear on `approve` as well, and `approve`'s scoped `precedence`, which has to name every reason of `approve`, would stop loading because of a change nobody made to `approve`. With the list inline, a change to one decision's reasons can't reach another decision.
 
 The reason's values also stay out of the policy's namespace, where an enum's values go in. A constructor looks up `reason: release_manager` among its own decision's reasons and nowhere else, so it never needs the namespace to find the name. Leaving reasons out means a policy's `let release_manager` next to `approve(reason: release_manager)` is fine, and a host that adds a reason can't collide with a name some policy already uses. An enum value has no constructor around it: in `let t = critical` nothing but the namespace says where `critical` comes from, so enum values have to live there, and [Enums and versions](/understanding/kinds/#enums-and-versions) covers what that costs a kind that adds one. The declaration rules are under [Kind files](/reference/kind-files/#decision) and the constructor rules under [The reason](/reference/decisions/#the-reason).
+
+## When a policy names its own reasons
+
+A kind can end a reason list with `any`, and then a policy names a reason the kind never declared:
+
+```sigil
+decision route {
+  reason: pinned | no_rule_matched | any
+  target: string = "default"
+}
+```
+
+```sigil
+when tenant == "bank" {
+  route(reason: must_not_be_stored, target: "bedrock")
+}
+
+when model == "sol" and region == "eu" {
+  route(reason: fill_bedrock_quota, target: "bedrock")
+}
+```
+
+The closed list fits a kind whose reasons are few and belong to the host: a deploy gate knows every way it denies, and the host's code and dashboards are written against those names. A routing kind is different. Every rule exists for a reason of its own, the people who know those reasons write the policies, and the host only records which one applied. Declaring them in the kind would mean a kind release for every new rule, by a team that learns nothing from the name. With a closed list, such a kind ends up with one reason, `matched`, on every rule, and then the reason says nothing. The open list lets each rule say why it exists.
+
+A reason is still a bare name with `any`, never a string and never computed, so a reason is still a stable identifier you can grep for and count by. What the open list gives up is the rest of what declaring bought:
+
+- **A typo compiles.** `fill_bedrok_quota` is a new reason, with its own metric series. The [`similar-reason`](/reference/lints/#similar-reason) lint catches a name one edit away from another, which is most typos and not all of them.
+- **The set isn't known before the first evaluation.** A dashboard learns the reasons from the policies, or from the results. The label is still bounded by what the policies write, since input can't reach it.
+- **The kind can't point at them.** `default`, `conflict`, a scoped `precedence` and `exclusive` name only reasons the kind declares. A reason a policy declares ranks below every declared one and ties with the others, so two of them at the top rank of a `collect one` kind are a conflict the kind can't settle. The policy keeps their conditions apart, which is what [Conflicts are policy defects](#conflicts-are-policy-defects) asks of it anyway.
+- **Nothing is reserved.** A policy may construct the decision with a declared reason too, `route(reason: no_rule_matched)`, so that reason no longer proves the default produced the result.
+
+So the two mix. A kind declares the reasons it needs to name, such as the default's and the ones it ranks, and leaves the rest to the policies with `any` after them. A decision the host acts on by reason, where a wrong name means a wrong action, stays closed. Open a list when the reason is for people reading the result, and for counting, and nothing in the host branches on a name the kind doesn't declare. The rules are under [Open reason lists](/reference/kind-files/#open-reason-lists).
 
 ## One reason for branches that mean the same thing
 

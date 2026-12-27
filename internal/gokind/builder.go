@@ -162,7 +162,7 @@ func (b *builder) structType(t reflect.Type, path string) types.Type {
 // decision turns a payload struct into a decision's fields. A tag's
 // `default=` option is parsed as a Sigil constant of the field's type.
 func (b *builder) decision(d Decision) {
-	dec := &kind.Decision{Name: d.Name, Reasons: d.Reasons}
+	dec := &kind.Decision{Name: d.Name, Reasons: d.Reasons, Open: d.Open}
 	b.kind.Decisions = append(b.kind.Decisions, dec)
 	if d.Payload == nil || d.Payload.Kind() != reflect.Struct {
 		b.errorf("a decision's payload is a struct with tagged fields, or policy.None", "decision %s: payload type %v is not a struct", d.Name, d.Payload)

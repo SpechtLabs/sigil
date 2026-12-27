@@ -17,6 +17,7 @@ The lints [`sigil check`](/reference/cli/#sigil-check) reports, their default le
 | [`gated-assert`](#gated-assert) | warn |
 | [`gated-deny`](#gated-deny) | warn |
 | [`duplicate-invocation`](#duplicate-invocation) | warn |
+| [`similar-reason`](#similar-reason) | warn |
 | [`qualified-imports`](#qualified-imports) | off |
 | [`path-matches-name`](#path-matches-name) | off |
 
@@ -65,6 +66,25 @@ Default `warn`. Fires when a policy that contains denies, directly or through th
 ### `duplicate-invocation`
 
 Default `warn`. Fires when a document invokes the same policy twice with identical arguments, in any order. The same invocation in two arms of one `match` isn't reported, since only one arm applies.
+
+### `similar-reason`
+
+Default `warn`. Fires when a reason a document declares on a decision with an [open reason list](/reference/kind-files/#open-reason-lists) is one edit away from another reason of that decision: one the kind declares, or one the document gave the decision earlier. On an open decision the checker takes every name, so a misspelled reason compiles as a reason of its own. It then ranks below the reasons the kind declares, and the host counts it apart from the reason the author meant.
+
+- One edit is a letter added, dropped or replaced, two adjacent letters swapped, or a difference in case alone.
+- A constructor's `reason:` is checked, and so are the reasons an expression names: `route.fill_bedrok_quota` and `outcome.route.fill_bedrok_quota`.
+- Each name is reported once, where the document first uses it.
+- Names that number or letter a series aren't reported: `tier1` and `tier2`, `zone_a` and `zone_b`. Neither are names shorter than four characters.
+- A closed decision never triggers it. There a misspelled reason is a compile error.
+- Two reasons that really are that close get clearer names, or the lint is set to `off`.
+
+```text
+gateway/routes.sigil:20:17: warning: reason fill_bedrok_quota is one edit away from fill_bedrock_quota, a reason of route on line 8 [similar-reason]
+   |
+20 |   route(reason: fill_bedrok_quota, target: "bedrock")
+   |                 ^^^^^^^^^^^^^^^^^
+   = help: did you mean `fill_bedrock_quota`? route takes any reason, so a misspelled one compiles as a reason of its own
+```
 
 ### `qualified-imports`
 

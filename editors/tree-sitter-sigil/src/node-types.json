@@ -192,6 +192,11 @@
     ]
   },
   {
+    "type": "any_reason",
+    "named": true,
+    "fields": {}
+  },
+  {
     "type": "arguments",
     "named": true,
     "fields": {},
@@ -1660,9 +1665,19 @@
           }
         ]
       },
+      "open": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "any_reason",
+            "named": true
+          }
+        ]
+      },
       "value": {
         "multiple": true,
-        "required": true,
+        "required": false,
         "types": [
           {
             "type": "identifier",

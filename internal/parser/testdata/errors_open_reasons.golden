@@ -1,0 +1,76 @@
+kind Broken version 1 [1:1-13:12]
+  decision first { [3:1-3:40]
+    reason: pinned | any
+  }
+  decision middle { [4:1-4:52]
+    reason: pinned | fallback | any
+  }
+  decision twice { [5:1-5:37]
+    reason: any
+  }
+  collect all [13:1-13:12]
+---
+policy p: Broken@1 [17:1-21:45]
+  when x { [19:1-19:29]
+  }
+  when x { [20:1-20:55]
+  }
+  when x { [21:1-21:45]
+    deny(reason: (any r in xs: (r == 1))) [21:10-21:43]
+  }
+
+== diagnostics ==
+
+errors_open_reasons.sigil:3:26: error: `any` ends the reason list
+  |
+3 | decision first { reason: any | pinned }
+  |                          ^^^
+  = help: list the declared reasons first: `reason: pinned | any`
+
+errors_open_reasons.sigil:4:36: error: `any` ends the reason list
+  |
+4 | decision middle { reason: pinned | any | fallback }
+  |                                    ^^^
+  = help: list the declared reasons first: `reason: pinned | fallback | any`
+
+errors_open_reasons.sigil:5:32: error: `any` is listed twice
+  |
+5 | decision twice { reason: any | any }
+  |                                ^^^
+  = help: one `any` opens the list to every other reason; remove this one
+
+errors_open_reasons.sigil:6:33: error: expected `|` between two values, found `,`
+  |
+6 | decision commas { reason: pinned, any }
+  |                                 ^
+  = help: the reasons are listed inline, like `reason: not_eligible | soak_too_short`
+
+errors_open_reasons.sigil:7:34: error: the reason can't have a default
+  |
+7 | decision defaulted { reason: any = pinned }
+  |                                  ^
+  = help: every constructor names its reason, like `deny(reason: soak_too_short)`
+
+errors_open_reasons.sigil:8:35: error: expected a reason, found `}`
+  |
+8 | decision trailing { reason: any | }
+  |                                   ^
+  = help: the reasons are listed inline, like `reason: not_eligible | soak_too_short`
+
+errors_open_reasons.sigil:10:10: error: expected a reason name, found `any`
+   |
+10 |   pinned any
+   |          ^^^
+   = help: reasons are bare identifiers, one per line, like `soak_too_short`
+
+errors_open_reasons.sigil:19:23: error: `any` isn't a reason
+   |
+19 | when x { deny(reason: any) }
+   |                       ^^^
+   = help: `reason: any` in a kind file lets a policy name its own reason; name one here, like `reason: quota_exhausted`
+
+errors_open_reasons.sigil:20:36: error: `any` isn't a reason
+   |
+20 | when x { deny(target: "a", reason: any, detail: "b") }
+   |                                    ^^^
+   = help: `reason: any` in a kind file lets a policy name its own reason; name one here, like `reason: quota_exhausted`

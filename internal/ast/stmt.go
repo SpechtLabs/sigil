@@ -281,13 +281,16 @@ type EnumDecl struct {
 
 // DecisionDecl is `decision name { reason: a | b  field: type = default }`:
 // the reason's inline values and the payload fields, in any order in the
-// source. Legacy marks the old form `decision name(fields) { reasons }`,
-// which the parser still reads so that `sigil fmt` can rewrite it and the
-// kind loader can reject it with the rewrite as help.
+// source. A reason list that ends in `any`, or is `any` alone, is open:
+// policies may construct the decision with reasons of their own. Legacy
+// marks the old form `decision name(fields) { reasons }`, which the parser
+// still reads so that `sigil fmt` can rewrite it and the kind loader can
+// reject it with the rewrite as help.
 type DecisionDecl struct {
 	Name       *Ident
 	ReasonName *Ident   // the `reason` field's name; nil in the legacy form
-	Reasons    []*Ident // the values after `reason:`, or the legacy reason block
+	Reasons    []*Ident // the values after `reason:`, or the legacy reason block, without a closing `any`
+	Open       *Ident   // the `any` that ends an open reason list; nil for a closed one
 	Fields     []*Field // the payload fields, in declaration order
 	Span
 	Legacy bool

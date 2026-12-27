@@ -991,6 +991,7 @@ Compares two versions of a kind file, classifies every change by the [compatibil
 - Both files are loaded as `sigil check` loads a kind file. One that doesn't load prints its diagnostics, as `check` does, and nothing is compared.
 - Changes are found on the kind, not on its text, so comments and layout never count. Order counts only where the [canonical form](/reference/kind-files/#canonical-form) prints it: reordering an enum's values is a compatible change.
 - A rename is a removal and an addition. Nothing guesses that two names mean the same thing.
+- Opening a reason list with `any` is compatible. Closing one is breaking, since policies may construct the decision with reasons of their own. While a list is open, a reason the kind stops declaring, or starts to declare and rank, is a change in behavior; see [Versioning](/reference/kind-files/#versioning).
 - Every line names the new file, the one to fix.
 
 | Class | Means | Printed as |
@@ -1061,7 +1062,7 @@ Each change has:
 | `change` | `added`, `removed`, `changed`, `reordered`, or `ambiguous` for an enum value a bare name can no longer resolve |
 | `class` | `compatible`, `breaking` or `behavior` |
 | `covered` | Whether `accepts` covers a breaking or behavior change |
-| `path` | What changed, as the kind file spells it: `input region`, `enum Tier value batch`, `type Release field soak`, `fn split`, `decision deny reason no_release`, `decision approve field bake`, `collect`, `precedence`, `precedence deny`, `exclusive approve, deny`, `default`, `conflict` or `kind`. A reorder names the list: `enum Tier values`, `type Release fields`, `decision deny reasons`, `decision approve fields`, `enums`, `types`, `inputs`, `functions`, `decisions` or `exclusive` |
+| `path` | What changed, as the kind file spells it: `input region`, `enum Tier value batch`, `type Release field soak`, `fn split`, `decision deny reason no_release`, `decision route reason any` for a reason list opened or closed, `decision approve field bake`, `collect`, `precedence`, `precedence deny`, `exclusive approve, deny`, `default`, `conflict` or `kind`. A reorder names the list: `enum Tier values`, `type Release fields`, `decision deny reasons`, `decision approve fields`, `enums`, `types`, `inputs`, `functions`, `decisions` or `exclusive` |
 | `old`, `new` | The declaration as each kind file writes it, on one line; left out where that kind doesn't declare it |
 | `message` | What changed |
 | `help` | For a breaking or behavior change, why it breaks, then the fix unless it's covered |
@@ -1109,7 +1110,7 @@ What the file declares, for the running example's `DeployApproval`:
 | the `input`s | `type Input struct`, one field per input; `NewKind`'s type parameter |
 | `decision approve { ... }` | `type ApproveData struct`, its payload, with defaults in the tags: `policy:"bake,default=1h"` |
 | the decisions | `var Deny`, `Review`, `Approve`: `policy.Decision` handles |
-| the reasons | `var DenyNoRuleMatched`, `ApprovePaymentsSre`, ...: `policy.Outcome` handles, `<Decision><Reason>` |
+| the reasons | `var DenyNoRuleMatched`, `ApprovePaymentsSre`, ...: `policy.Outcome` handles, `<Decision><Reason>`, for the reasons the kind declares. An [open decision](/reference/kind-files/#open-reason-lists) passes `policy.AnyReason` to `NewDecision`, and the reasons policies declare get no handle |
 | the `fn`s | `type Funcs struct`, one `func(...) (T, error)` field per function. Only when the kind declares one |
 | the kind | `func NewKind(funcs Funcs, opts ...policy.Option) *policy.Kind[Input]`, without `funcs` when the kind declares no function |
 
@@ -1237,11 +1238,11 @@ Completion works in a document that doesn't parse, as it's being typed.
 | After `Enum.` | The enum's values |
 | After `module.` | The module's pub lets |
 | After `outcome.` | The decisions, whose candidates it reads |
-| After `outcome.d.`, `d.` | The decision's reasons |
+| After `outcome.d.`, `d.` | The decision's reasons, and for an [open decision](/reference/kind-files/#open-reason-lists) the reasons the file's own rules give it |
 | After a candidate variable and `.` | The decision's payload fields and `reason` |
 | After an operand | The operators its type takes, by the table below; every keyword operator when its type isn't known |
 | Inside `decision(` or after `,` | `reason` and the payload fields not given yet, those without a default first |
-| After `reason:` | The decision's reasons |
+| After `reason:` | The decision's reasons, and for an open decision the reasons the file's other rules give it, so a second rule spells a reason the same way |
 | Inside `policy(` or after `,` | The invoked policy's params not given yet, required ones first |
 
 Nothing completes inside a comment or a string, or where a name is being declared.
@@ -1291,7 +1292,7 @@ When the editor's completion takes snippets, these completions insert one. Every
 | `param` | `param name: string`, with a name nothing binds yet |
 | `any`, `all`, `filter` | `any x in list: true`, with a variable nothing binds yet and the nearest list in scope |
 | `collect` | `collect x in list: x`, with the same variable and list |
-| A decision constructor | The constructor with its first reason, or its only one, and every payload field without a default set to its type's zero value, leaving out a field whose type has no literal, such as an optional, like `review(reason: service_owner, approvers: [])`; after `reason: `, completion offers the other reasons |
+| A decision constructor | The constructor with its first reason, or its only one, and every payload field without a default set to its type's zero value, leaving out a field whose type has no literal, such as an optional, like `review(reason: service_owner, approvers: [])`; after `reason: `, completion offers the other reasons. The reason of an open decision is a placeholder to type over: its first declared reason, or the word `reason` |
 | An imported policy | The invocation with every param without a default set to its type's zero value |
 | A host function | The call with each argument set to its type's zero value, like `split("", "")` |
 | A duration, string, list or map literal | `1h`, with the number and the unit as placeholders, `""`, `[]` or `{}`, with the cursor inside |
@@ -1319,6 +1320,7 @@ The server offers quick fixes for the diagnostics it published:
 | A reason written as a string or qualified, such as `reason: "not_eligible"` | Write it as the bare name |
 | A reason passed without its label, such as `deny(not_eligible)` | Write `reason: not_eligible`, or the reason closest to it |
 | A reason the decision doesn't declare, with none close to it | Change it to each reason the decision declares |
+| A reason the [`similar-reason`](/reference/lints/#similar-reason) lint reports | Replace it with the reason it's one edit away from |
 | A constructor that leaves out a payload field without a default | Add the field with its type's zero value, such as `approvers: []`, after the last argument |
 
 Each diagnostic carries its fixes in its `data`, so asking for them doesn't check the document again. A fix applies only while the document still holds the lines it was worked out from, so after an edit a fix of a different construct at the same place isn't offered.
@@ -1336,7 +1338,7 @@ The server shows the type of each name declared without one, after the name: a l
 | An imported let, selective or `module.let` | `pub let name: type` and where it comes from | The let in the other document |
 | A decision constructor, or a decision in an assert | The decision's declaration: reasons and payload fields with types and defaults | The decision in the kind document |
 | A constructor's `reason:` or payload field | The field, with its type and default | The field in the kind document |
-| A reason | The reason and its decision's declaration | The reason in the kind document |
+| A reason | The reason and its decision's declaration | The reason in the kind document, or for a reason a policy declares the `any` that opens the list |
 | An invocation's argument | The param with its type, default and bounds | The param in the invoked policy |
 | An input, a field after `.` | The name and its type, with the struct type's or enum's declaration | The declaration in the kind document |
 | A host function | Its signature | The `fn` in the kind document |

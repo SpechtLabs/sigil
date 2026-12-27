@@ -1,0 +1,11 @@
+kind   Routing   version 1
+input model:string
+decision route { target: string = "default" reason: no_rule_matched|pinned|any }
+decision deny{reason:any}
+// Kept on its own lines.
+decision hold {
+  reason: quota_exhausted // the host's own
+    | any // and whatever a policy names
+}
+decision legacy(detail: string = "") { blocked }
+collect all

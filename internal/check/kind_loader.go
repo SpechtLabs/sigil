@@ -129,6 +129,10 @@ func (l *kindLoader) decision(d *ast.DecisionDecl) {
 		l.set(key+".reason "+r.Name, r)
 		dec.Reasons = append(dec.Reasons, r.Name)
 	}
+	if d.Open != nil {
+		l.set(key+".reason "+kind.OpenReason, d.Open)
+		dec.Open = true
+	}
 	l.kind.Decisions = append(l.kind.Decisions, dec)
 	if d.Legacy {
 		l.legacy(d, dec)
@@ -144,7 +148,7 @@ func (l *kindLoader) legacy(d *ast.DecisionDecl, dec *kind.Decision) {
 	shape := make([]string, 0, 1+len(d.Fields))
 	shape = append(shape, "reason: …")
 	fields := make([]string, 0, 1+len(d.Fields))
-	fields = append(fields, "reason: "+strings.Join(dec.Reasons, " | "))
+	fields = append(fields, "reason: "+dec.ReasonList())
 	for i, f := range d.Fields {
 		shape = append(shape, f.Name.Name+": …")
 		field := f.Name.Name + ": " + dec.Fields[i].Type.String()

@@ -41,6 +41,101 @@ func TestReason(t *testing.T) {
 	}
 }
 
+// TestOpenDecision checks a decision declared with AnyReason: what it
+// reports about itself, that Reason stays strict about the declared
+// reasons, and that OpenReason names any reason a policy can write.
+func TestOpenDecision(t *testing.T) {
+	if !Route.Open() || !Block.Open() || Deny.Open() {
+		t.Errorf("Open() = %v, %v, %v, want true, true, false", Route.Open(), Block.Open(), Deny.Open())
+	}
+	if got, want := Route.Reasons(), []string{"pinned", "no_rule_matched"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("Route.Reasons() = %v, want %v", got, want)
+	}
+	if got := Block.Reasons(); len(got) != 0 {
+		t.Errorf("Block.Reasons() = %v, want none", got)
+	}
+	// AnyReason opens the decision wherever it stands among the reasons.
+	if d := policy.NewDecision[RouteData]("route", policy.AnyReason, "pinned"); !d.Open() || !reflect.DeepEqual(d.Reasons(), []string{"pinned"}) {
+		t.Errorf("NewDecision with AnyReason first: Open() = %v, Reasons() = %v", d.Open(), d.Reasons())
+	}
+
+	tests := []struct {
+		name  string
+		fn    func() policy.Outcome
+		want  string // decision.reason, when it returns
+		panic string // the panic message, when it doesn't
+	}{
+		{name: "Reason of a declared reason", fn: func() policy.Outcome { return Route.Reason("pinned") }, want: "route.pinned"},
+		{name: "Reason of an undeclared reason", fn: func() policy.Outcome { return Route.Reason("fill_bedrock_quota") },
+			panic: `policy: decision route has no reason "fill_bedrock_quota" (route declares: pinned, no_rule_matched; OpenReason names a reason a policy declares)`},
+		{name: "Reason of a typo", fn: func() policy.Outcome { return Route.Reason("pined") },
+			panic: `policy: decision route has no reason "pined" (did you mean "pinned"? route declares: pinned, no_rule_matched; OpenReason names a reason a policy declares)`},
+		{name: "Reason on a decision that declares none", fn: func() policy.Outcome { return Block.Reason("sandbox") },
+			panic: `policy: decision block has no reason "sandbox" (block declares none; OpenReason names a reason a policy declares)`},
+		{name: "OpenReason of a reason a policy declares", fn: func() policy.Outcome { return Route.OpenReason("fill_bedrock_quota") }, want: "route.fill_bedrock_quota"},
+		{name: "OpenReason of a declared reason", fn: func() policy.Outcome { return Route.OpenReason("pinned") }, want: "route.pinned"},
+		{name: "OpenReason on a decision that declares none", fn: func() policy.Outcome { return Block.OpenReason("sandbox") }, want: "block.sandbox"},
+		{name: "OpenReason on a closed decision", fn: func() policy.Outcome { return Deny.OpenReason("banned") },
+			panic: "policy: decision deny isn't open, so it has no reason beyond the ones it declares (declare it with policy.AnyReason, or use Reason)"},
+		{name: "OpenReason of a keyword", fn: func() policy.Outcome { return Route.OpenReason("any") },
+			panic: `policy: decision route: "any" can't be a reason (a reason is a plain identifier, not a keyword)`},
+		{name: "OpenReason of text", fn: func() policy.Outcome { return Route.OpenReason("fill the quota") },
+			panic: `policy: decision route: "fill the quota" can't be a reason (a reason is a plain identifier, not a keyword)`},
+		{name: "OpenReason of nothing", fn: func() policy.Outcome { return Block.OpenReason("") },
+			panic: `policy: decision block: "" can't be a reason (a reason is a plain identifier, not a keyword)`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			defer func() {
+				r := recover()
+				if msg, _ := r.(string); msg != tt.panic || (r == nil) != (tt.panic == "") {
+					t.Errorf("panicked with %v\nwant %q", r, tt.panic)
+				}
+			}()
+			o := tt.fn()
+			if got := o.Decision() + "." + o.Name(); got != tt.want {
+				t.Errorf("got %s, want %s", got, tt.want)
+			}
+		})
+	}
+}
+
+// TestOpenDecisionResult checks how a host reads the result of an open
+// decision: the reason as a string, and as a handle that equals the one
+// OpenReason gives.
+func TestOpenDecisionResult(t *testing.T) {
+	p := compileSrc(t, Routing, "policy p: Routing@1\n\nwhen release.hotfix {\n  route(reason: fill_bedrock_quota, target: \"bedrock\")\n}\n")
+	res, err := p.Eval(t.Context(), Input{Release: Release{Hotfix: true}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Decision != "route" || res.Reason != "fill_bedrock_quota" {
+		t.Errorf("result = %s(reason: %s), want route(reason: fill_bedrock_quota)", res.Decision, res.Reason)
+	}
+	if d, ok := Route.Match(res); !ok || d.Target != "bedrock" {
+		t.Errorf("Match() = %+v, %v", d, ok)
+	}
+	quota := Route.OpenReason("fill_bedrock_quota")
+	if res.Why() != quota || !quota.Is(res) {
+		t.Errorf("Why() = %v, want %v", res.Why(), quota)
+	}
+	if Route.Reason("pinned").Is(res) || Route.OpenReason("fill_azure_quota").Is(res) {
+		t.Error("Is matched another reason")
+	}
+	if m := Route.MatchAll(res); len(m) != 1 || m[0].Reason != "fill_bedrock_quota" {
+		t.Errorf("MatchAll() = %+v", m)
+	}
+
+	// Nothing fired: the default names a declared reason.
+	res, err = p.Eval(t.Context(), Input{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !Route.Reason("no_rule_matched").Is(res) {
+		t.Errorf("default = %s(reason: %s)", res.Decision, res.Reason)
+	}
+}
+
 // TestOutcomeIs checks Is against results of each collect mode. It
 // follows Match: exactly one entry with the handle's decision and
 // reason, false for a nil result, and a panic where Match panics.

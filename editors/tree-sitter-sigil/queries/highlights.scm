@@ -84,6 +84,9 @@
   name: (identifier) @variable.member
   value: (identifier) @constant)
 
+; `any` opens a reason list to the reasons policies declare.
+(any_reason) @keyword
+
 (legacy_reason_list
   value: (identifier) @constant)
 

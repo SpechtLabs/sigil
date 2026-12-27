@@ -2,6 +2,7 @@ package ast
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -244,7 +245,11 @@ func (d *dumper) decl(decl Decl) {
 		}
 		d.linef("%sdecision %s { %s", legacy, decl.Name.Name, spanOf(decl))
 		d.indent++
-		d.linef("reason: %s", alternatives(decl.Reasons))
+		reasons := decl.Reasons
+		if decl.Open != nil {
+			reasons = append(slices.Clip(reasons), decl.Open)
+		}
+		d.linef("reason: %s", alternatives(reasons))
 		for _, f := range decl.Fields {
 			d.linef("%s", fieldString(f))
 		}

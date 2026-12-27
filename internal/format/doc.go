@@ -436,28 +436,34 @@ func (p *printer) decl(d ast.Decl) {
 // decision prints a decision in the current syntax, whichever one it was
 // written in: `reason` first, then the payload fields in declaration
 // order, one per line. A legacy decision's reasons go on one line, broken
-// only where a comment sat between two of them.
+// only where a comment sat between two of them. The `any` of an open
+// reason list prints like a reason, in the last place, where the parser
+// requires it.
 func (p *printer) decision(d *ast.DecisionDecl) {
 	if d == nil {
 		return
 	}
-	if len(d.Reasons) == 0 {
+	reasons := d.Reasons
+	if d.Open != nil {
+		reasons = append(slices.Clip(reasons), d.Open)
+	}
+	if len(reasons) == 0 {
 		return
 	}
 	p.write("decision " + d.Name.Name + " {")
 	p.last = d.Name.End().Line
 
-	split := func(i int) bool { return d.Reasons[i].Pos().Line > d.Reasons[i-1].End().Line }
-	from := d.Reasons[0].Pos()
+	split := func(i int) bool { return reasons[i].Pos().Line > reasons[i-1].End().Line }
+	from := reasons[0].Pos()
 	if d.Legacy {
-		split = func(i int) bool { return p.commentBefore(d.Reasons[i].Pos()) }
+		split = func(i int) bool { return p.commentBefore(reasons[i].Pos()) }
 	} else {
 		from = d.ReasonName.Pos()
 	}
-	items := []item{{from: from, to: d.Reasons[len(d.Reasons)-1].End(), print: func() {
+	items := []item{{from: from, to: reasons[len(reasons)-1].End(), print: func() {
 		p.open(from, 1, 1, false, true)
 		p.write("reason: ")
-		p.alternatives(d.Reasons, 2, split)
+		p.alternatives(reasons, 2, split)
 	}}}
 	for _, f := range d.Fields {
 		to := f.Type.End()

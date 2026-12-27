@@ -487,6 +487,7 @@ assert("rm_needs_ticket", approve.release_manager not in outcome or present rele
 - In a [collecting kind](/reference/evaluation/#collecting-kinds), `outcome` holds every outcome that fired, or the default if the kind declares one and nothing fired.
 - Membership over `outcome` matches: a bare decision is in `outcome` when any of its reasons is, and a qualified one only when that reason is.
 - `==` and `!=` between two decision values are exact: `approve == approve.lgtm` is false.
+- A qualified value names a reason the decision declares. On a decision with an [open reason list](/reference/kind-files/#open-reason-lists) it may name any reason, so `route.must_not_be_stored` compiles whether or not a rule gives that reason; the [`similar-reason`](/reference/lints/#similar-reason) lint warns about one that is an edit away from another.
 - Decision values can be compared with `==` and `!=`, tested with `in` and the list operators, and collected in lists, and nothing else.
 - A decision can't be a map value, because it has no zero value for a missing key: `{"a": approve}` is a compile error.
 - To read what a decision carries, go through its [candidates](#candidates).
@@ -501,7 +502,7 @@ assert("no_self_review", all r in outcome.review: requestor.name not in r.approv
 assert("short_admin_grants", all g in outcome.admin: g.ttl <= 8h)
 ```
 
-- A reason after the decision narrows the list: `outcome.review.manager_approval`.
+- A reason after the decision narrows the list: `outcome.review.manager_approval`. On a decision with an [open reason list](/reference/kind-files/#open-reason-lists), any name that isn't one of its payload fields narrows it, to the candidates a policy gave that reason.
 - On one candidate, `r.reason` is a [decision value](#decision-values-and-outcome) with its reason, so `r.reason == review.manager_approval` and `r.reason in [review]` both work.
 - A kind can't declare a payload field called `reason`. A decision without a payload gives candidates that only have `reason`.
 - `all` over no candidates is true.

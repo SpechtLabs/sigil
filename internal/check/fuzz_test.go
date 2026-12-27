@@ -20,6 +20,8 @@ func FuzzLoadKind(f *testing.F) {
 		"kind K version 1\nenum Reason: a\ndecision d { reason: Reason }\ncollect all",
 		"kind K version 1\nenum Tier: a | b\ndecision d { reason: x  t: Tier = Tier.a }\ncollect all\ndefault d(reason: d.x, t: Tier.c)",
 		"kind K version 1\ndecision d(n: int = 1) { a b }\ncollect one\nprecedence d\ndefault d(a, n: 2)",
+		"kind K version 1\ndecision d { reason: a | b | any  n: int = 1 }\ndecision e { reason: any }\ncollect one\nprecedence e > d\nprecedence d: b > a\nexclusive d.a, e\ndefault d(reason: a)",
+		"kind K version 1\ndecision d { reason: any | a }\ncollect all\ndefault d(reason: b)",
 	} {
 		f.Add(src)
 	}

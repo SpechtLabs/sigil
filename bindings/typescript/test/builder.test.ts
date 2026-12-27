@@ -5,6 +5,7 @@
 import { describe, expect, test } from "bun:test";
 
 import {
+  anyReason,
   decision,
   defineKind,
   duration,
@@ -13,20 +14,26 @@ import {
   type InputOf,
   type KindSpec,
   ms,
+  type Outcome,
   SigilError,
   struct,
   t,
   toMs,
 } from "../src/index.js";
 import type { EvalResult } from "../src/index.js";
-import { markResult } from "../src/decision.js";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
+import { isIdent, KEYWORDS, markResult } from "../src/decision.js";
 import { formatFloat, goQuote } from "../src/schema.js";
 import { snakeCase } from "../src/kind.js";
-import { A, Collecting } from "./kinds/coverage.js";
+import { ROOT } from "./fixtures.js";
+import { A, Block, Collecting, Route } from "./kinds/coverage.js";
 import { AlertRouting, Drop, Notify, Page } from "./kinds/examples.js";
 
 const Ok = decision("ok", ["yes", "no"], { note: t.string.default("") });
 const Bare = decision("bare", ["only"], { target: t.string });
+const Empty = decision("empty", []);
 
 function problems(name: string, spec: KindSpec): string {
   try {
@@ -55,6 +62,14 @@ describe("defineKind validation", () => {
     ["an incomplete reason ranking", "K", { version: 1, inputs: {}, decisions: [Ok], reasonPrecedence: [[Ok.reason("yes")]], default: Ok.reason("yes") }, "reasonPrecedence ok must name every reason of ok once"],
     ["a ranking mixing decisions", "K", { version: 1, inputs: {}, decisions: [Ok, Bare], reasonPrecedence: [[Ok.reason("yes"), Bare.reason("only"), Ok.reason("no")]], default: Ok.reason("yes") }, "reasonPrecedence ok: reason only belongs to decision bare"],
     ["a decision ranked twice", "K", { version: 1, inputs: {}, decisions: [Ok], reasonPrecedence: [Ok, Ok], default: Ok.reason("yes") }, "reasonPrecedence ranks ok twice"],
+    ["a closed decision without reasons", "K", { version: 1, inputs: {}, collect: [Empty] }, "decision empty declares no reasons"],
+    // A kind names only the reasons it declares, on an open decision too,
+    // where a policy may name any.
+    ["a default with a reason an open decision doesn't declare", "K", { version: 1, inputs: {}, decisions: [Block], default: Block.openReason("no_rule_matched") }, "default block.no_rule_matched: decision block has no reason no_rule_matched (a kind names only the reasons it declares; declare it, like `reason: no_rule_matched | any`)"],
+    ["a conflict with a reason an open decision doesn't declare", "K", { version: 1, inputs: {}, decisions: [Route], default: Route.reason("no_rule_matched"), conflict: Route.openReason("conflicting_rules") }, "conflict route.conflicting_rules: decision route has no reason conflicting_rules (a kind names only the reasons it declares; declare it, like `reason: pinned | no_rule_matched | conflicting_rules | any`)"],
+    ["a ranking with a reason an open decision doesn't declare", "K", { version: 1, inputs: {}, decisions: [Route], reasonPrecedence: [[Route.reason("pinned"), Route.openReason("overflow"), Route.reason("no_rule_matched")]], default: Route.reason("no_rule_matched") }, "reasonPrecedence route must name every reason of route once (route declares: pinned, no_rule_matched; a kind names only the reasons it declares, and a reason a policy declares ranks below all of them)"],
+    ["an incomplete ranking of an open decision", "K", { version: 1, inputs: {}, decisions: [Route], reasonPrecedence: [[Route.reason("pinned")]], default: Route.reason("no_rule_matched") }, "reasonPrecedence route must name every reason of route once"],
+    ["an exclusive set with a reason an open decision doesn't declare", "K", { version: 1, inputs: {}, decisions: [Block, Route], exclusive: [[Block, Route.openReason("overflow")]], default: Route.reason("no_rule_matched") }, "exclusive route.overflow: decision route has no reason overflow (a kind names only the reasons it declares; declare it, like `reason: pinned | no_rule_matched | overflow | any`)"],
     ["an exclusive set of one", "K", { version: 1, inputs: {}, collect: [Ok], exclusive: [[Ok]] }, "an exclusive set names at least two outcomes"],
     ["two types of one name", "K", { version: 1, inputs: { a: struct("T", {}), b: struct("T", { x: t.int }) }, decisions: [Ok], default: Ok.reason("yes") }, "two different types are both named T"],
     ["an enum without values", "K", { version: 1, inputs: { e: enumType("E", []) }, decisions: [Ok], default: Ok.reason("yes") }, "enum E declares no values"],
@@ -65,6 +80,16 @@ describe("defineKind validation", () => {
     ["an enum default outside the enum", "K", { version: 1, inputs: {}, decisions: [decision("d", ["r"], { x: enumType("E", ["a"]).default("b" as "a") })], default: decision("d", ["r"]).reason("r") }, `"b" isn't a constant of type E`],
   ] as [string, string, KindSpec, string][])("%s", (_case, name, spec, want) => {
     expect(problems(name, spec)).toContain(want);
+  });
+
+  test("a closed decision's undeclared reason keeps its message", () => {
+    const msg = problems("K", { version: 1, inputs: {}, decisions: [Ok], exclusive: [[Ok, Bare.reason("only")]], default: decision("ok", ["maybe"]).reason("maybe") });
+    expect(msg).toContain("  default ok.maybe: decision ok has no reason maybe\n");
+  });
+
+  test("an open decision may declare no reasons", () => {
+    const K = defineKind("K", { version: 1, inputs: {}, collect: [Block] });
+    expect(K.schema()).toContain("decision block {\n  reason: any\n}\n");
   });
 
   test("lists every problem at once", () => {
@@ -215,6 +240,75 @@ describe("decision handles", () => {
     void Collecting;
   });
 
+  test("anyReason opens a decision, wherever it stands among the reasons", () => {
+    expect(anyReason).toBe("any");
+    expect([Route.open, Block.open, Page.open]).toEqual([true, true, false]);
+    expect(Route.reasons).toEqual(["pinned", "no_rule_matched"]);
+    expect(Block.reasons).toEqual([]);
+    const first = decision("route", [anyReason, "pinned"]);
+    expect(first.open).toBe(true);
+    expect(first.reasons).toEqual(["pinned"]);
+    const listed: string[] = ["pinned", "any"];
+    expect(decision("route", listed).open).toBe(true);
+  });
+
+  test.each([
+    ["an undeclared reason", () => Route.reason("fill_bedrock_quota" as "pinned"), 'decision route has no reason "fill_bedrock_quota"', "route declares: pinned, no_rule_matched; openReason names a reason a policy declares"],
+    ["a typo", () => Route.reason("pined" as "pinned"), 'decision route has no reason "pined"', 'did you mean "pinned"? route declares: pinned, no_rule_matched; openReason names a reason a policy declares'],
+    ["a decision that declares none", () => Block.reason("sandbox" as never), 'decision block has no reason "sandbox"', "block declares none; openReason names a reason a policy declares"],
+  ] as [string, () => unknown, string, string][])("reason stays strict on an open decision: %s", (_case, call, message, help) => {
+    expect(Route.reason("pinned").toString()).toBe("route.pinned");
+    try {
+      call();
+    } catch (err) {
+      expect(err).toBeInstanceOf(SigilError);
+      expect((err as SigilError).message).toBe(message);
+      expect((err as SigilError).help).toBe(help);
+      return;
+    }
+    throw new Error("reason didn't throw");
+  });
+
+  test("openReason names any reason a policy can write", () => {
+    expect(`${Route.openReason("fill_bedrock_quota")}`).toBe("route.fill_bedrock_quota");
+    expect(`${Route.openReason("pinned")}`).toBe("route.pinned");
+    expect(`${Block.openReason("sandbox")}`).toBe("block.sandbox");
+    const res = result([{ decision: "route", reason: "fill_bedrock_quota", payload: { target: "bedrock" } }]);
+    expect(Route.openReason("fill_bedrock_quota").is(res)).toBe(true);
+    expect(Route.openReason("fill_azure_quota").is(res)).toBe(false);
+    expect(Route.matchAll(res).map((m) => m.reason)).toEqual(["fill_bedrock_quota"]);
+  });
+
+  test.each([
+    // @ts-expect-error: page isn't open
+    ["a closed decision", () => Page.openReason("sustained"), "decision page isn't open, so it has no reason beyond the ones it declares", "declare it with anyReason, or use reason"],
+    ["a keyword", () => Route.openReason("any"), 'decision route: "any" can\'t be a reason', "a reason is a plain identifier, not a keyword"],
+    ["text", () => Route.openReason("fill the quota"), 'decision route: "fill the quota" can\'t be a reason', "a reason is a plain identifier, not a keyword"],
+    ["nothing", () => Block.openReason(""), 'decision block: "" can\'t be a reason', "a reason is a plain identifier, not a keyword"],
+  ] as [string, () => unknown, string, string][])("openReason throws for %s", (_case, call, message, help) => {
+    try {
+      call();
+    } catch (err) {
+      expect(err).toBeInstanceOf(SigilError);
+      expect((err as SigilError).message).toBe(message);
+      expect((err as SigilError).help).toBe(help);
+      return;
+    }
+    throw new Error("openReason didn't throw");
+  });
+
+  test("isIdent refuses exactly the engine's keywords", () => {
+    // internal/token spells each keyword once, as `KwAny: "any",`.
+    const token = readFileSync(join(ROOT, "internal", "token", "token.go"), "utf8");
+    const keywords = [...token.matchAll(/^\tKw[A-Za-z]+:\s+"([a-z]+)",$/gm)].map((m) => m[1] as string);
+    expect(keywords.length).toBeGreaterThan(30);
+    expect(keywords).toContain("any");
+    expect([...KEYWORDS].sort()).toEqual(keywords.sort());
+    for (const k of keywords) expect([k, isIdent(k)]).toEqual([k, false]);
+    for (const word of ["pinned", "When", "anything", "_", "a1"]) expect([word, isIdent(word)]).toEqual([word, true]);
+    for (const word of ["", "1a", "a-b", "a b"]) expect([word, isIdent(word)]).toEqual([word, false]);
+  });
+
   test("names and reasons read back", () => {
     expect(Page.name).toBe("page");
     expect(Page.reasons).toEqual(["critical_alert", "sustained"]);
@@ -254,6 +348,37 @@ describe("types", () => {
     // @ts-expect-error: the result must be a list of strings
     fn([t.string], t.list(t.string), (s) => s.length);
     expect(true).toBe(true);
+  });
+
+  test("an open decision's reasons are its declared ones or any string", () => {
+    type Equal<X, Y> = (<T>() => T extends X ? 1 : 2) extends <T>() => T extends Y ? 1 : 2 ? true : false;
+    const open: Equal<typeof Route.open, true> = true;
+    const closed: Equal<typeof Page.open, false> = true;
+    const declared: Equal<(typeof Route.reasons)[number], "pinned" | "no_rule_matched"> = true;
+    const none: Equal<(typeof Block.reasons)[number], never> = true;
+    // A closed decision's entries keep the declared reasons as their type.
+    const closedReason: Equal<ReturnType<typeof Page.matchAll>[number]["reason"], "critical_alert" | "sustained"> = true;
+    // An open decision's take any string, and still complete the declared ones.
+    const openReason: Equal<ReturnType<typeof Route.matchAll>[number]["reason"], "pinned" | "no_rule_matched" | (string & {})> = true;
+    const fromPolicy: ReturnType<typeof Route.matchAll>[number]["reason"] = "fill_bedrock_quota";
+    // @ts-expect-error: a closed decision's entry has a declared reason
+    const notDeclared: ReturnType<typeof Page.matchAll>[number]["reason"] = "fill_bedrock_quota";
+    // @ts-expect-error: reason stays strict on an open decision
+    expect(() => Route.reason("fill_bedrock_quota")).toThrow(SigilError);
+    // @ts-expect-error: block declares no reason
+    expect(() => Block.reason("sandbox")).toThrow(SigilError);
+    // @ts-expect-error: any is the open list, not a reason
+    expect(() => Route.reason("any")).toThrow(SigilError);
+    // @ts-expect-error: ok isn't open
+    expect(() => Ok.openReason("maybe")).toThrow(SigilError);
+    // The handle keeps the name it was given.
+    const handle: Outcome<"route", "fill_bedrock_quota"> = Route.openReason("fill_bedrock_quota");
+    // A list that isn't written out may or may not hold anyReason.
+    const listed: string[] = ["pinned"];
+    const unknown: Equal<ReturnType<typeof decision<"route", string[]>>["open"], boolean> = true;
+    expect(decision("route", listed).open).toBe(false);
+    expect([open, closed, declared, none, closedReason, openReason, unknown]).toEqual([true, true, true, true, true, true, true]);
+    expect([fromPolicy, notDeclared, `${handle}`]).toEqual(["fill_bedrock_quota", "fill_bedrock_quota", "route.fill_bedrock_quota"]);
   });
 
   test("payload types come from the decision", () => {

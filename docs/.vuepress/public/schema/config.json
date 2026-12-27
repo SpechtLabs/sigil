@@ -85,6 +85,14 @@
             "error"
           ]
         },
+        "similar-reason": {
+          "description": "A reason a policy declares on an open decision is one edit away from another reason of the decision. Default warn.",
+          "enum": [
+            "off",
+            "warn",
+            "error"
+          ]
+        },
         "unused-import": {
           "description": "A `use` binds a name nothing reads or invokes. Default warn.",
           "enum": [

@@ -282,7 +282,7 @@ func (r *resolver) call(s *ast.CallStmt) *target {
 // field.
 func (r *resolver) payload(t *target, d *kind.Decision, name string) *target {
 	if name == reasonArg {
-		t.hover = joinLines(code(reasonArg+": "+strings.Join(d.Reasons, " | ")), fmt.Sprintf("The reason of `%s`.", d.Name))
+		t.hover = joinLines(code(reasonArg+": "+d.ReasonList()), fmt.Sprintf("The reason of `%s`.", d.Name))
 		t.defs = r.inKind(func(decl ast.Decl) *ast.Ident { return reasonField(decl, d.Name) })
 		return t
 	}
@@ -310,13 +310,20 @@ func (r *resolver) invocationArg(t *target, doc *check.Exported, name string) *t
 	return t
 }
 
-// reason is one of a decision's reasons.
+// reason is one of a decision's reasons: one it declares, or on an open
+// decision one a policy declares by using it, whose definition is the
+// `any` that lets it.
 func (r *resolver) reason(t *target, d *kind.Decision, name string) *target {
-	if !d.HasReason(name) {
+	switch {
+	case d.HasReason(name):
+		t.hover = joinLines(fmt.Sprintf("`%s`, a reason of `%s`.", name, d.Name), code(strings.TrimSuffix(d.Source(), "\n")))
+		t.defs = r.inKind(func(decl ast.Decl) *ast.Ident { return decisionReason(decl, d.Name, name) })
+	case d.TakesReason(name):
+		t.hover = joinLines(fmt.Sprintf("`%s`, a reason of `%s` that policies declare: the kind leaves the list open with `any`.", name, d.Name), code(strings.TrimSuffix(d.Source(), "\n")))
+		t.defs = r.inKind(func(decl ast.Decl) *ast.Ident { return decisionReason(decl, d.Name, kind.OpenReason) })
+	default:
 		return nil
 	}
-	t.hover = joinLines(fmt.Sprintf("`%s`, a reason of `%s`.", name, d.Name), code(strings.TrimSuffix(d.Source(), "\n")))
-	t.defs = r.inKind(func(decl ast.Decl) *ast.Ident { return decisionReason(decl, d.Name, name) })
 	return t
 }
 

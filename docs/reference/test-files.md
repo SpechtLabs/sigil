@@ -89,6 +89,7 @@ A case's `expect` holds exactly one of four forms.
 | Runtime error | `error`: text | Either | The evaluation fails with a runtime error whose message contains the text |
 
 - `decision` and `reason` are both required.
+- The `reason` of a decision with an [open reason list](/reference/kind-files/#open-reason-lists) is any reason a policy can write, declared by the kind or not. A reason no policy can write, such as a keyword or text with spaces, is an error.
 - `payload` lists the fields to compare, in the same encoding as the input, so an enum value is its name: `tier: critical`. Fields it leaves out aren't checked.
 - `outcome: []` expects nothing to fire.
 - Under `asserts`, any other failing assert, or none, fails the case.

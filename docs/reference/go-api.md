@@ -189,6 +189,8 @@ To declare one step by step, see [Declare the enums](/guides/embed-go/#declare-t
 ### Decisions and reasons
 
 ```go
+const AnyReason = "any"
+
 func NewDecision[T any](name string, reasons ...string) Decision[T]
 
 type Decision[T any] struct{ /* unexported fields */ }
@@ -196,6 +198,8 @@ type Decision[T any] struct{ /* unexported fields */ }
 func (d Decision[T]) Name() string
 func (d Decision[T]) Reasons() []string
 func (d Decision[T]) Reason(name string) Outcome
+func (d Decision[T]) Open() bool
+func (d Decision[T]) OpenReason(name string) Outcome
 func (d Decision[T]) Match(res *Result) (T, bool)
 func (d Decision[T]) MatchAll(res *Result) []Matched[T]
 
@@ -220,8 +224,11 @@ type OutcomeRef interface{ /* unexported methods */ }
 | ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `NewDecision[T](name, reasons...)` | Declares the decision `name` with payload struct `T` and the reasons policies may construct it with. Copies `reasons`                                                                     |
 | `Decision[T].Name()`               | The decision's name as policies write it, `"approve"`                                                                                                                                     |
-| `Decision[T].Reasons()`            | The declared reasons, in declaration order, as a copy                                                                                                                                     |
-| `Decision[T].Reason(name)`         | The reason handle for one declared reason. Panics when the decision doesn't declare `name`, with the hint the checker gives for the same typo in a policy                                 |
+| `Decision[T].Reasons()`            | The declared reasons, in declaration order, as a copy, without `AnyReason`                                                                                                                                     |
+| `Decision[T].Reason(name)`         | The reason handle for one declared reason. Panics when the decision doesn't declare `name`, also when it's open, with the hint the checker gives for the same typo in a policy                                 |
+| `AnyReason`                        | Passed among the reasons of `NewDecision`, opens the decision: policies may name reasons of their own. It isn't a reason itself                                                           |
+| `Decision[T].Open()`               | Whether the decision was declared with `AnyReason`                                                                                                                                        |
+| `Decision[T].OpenReason(name)`     | The reason handle for any reason a policy can write on an open decision, declared or not. Panics when the decision isn't open, or when `name` isn't a plain identifier                    |
 | `Decision[T].Match`, `.MatchAll`   | Typed matching; see [Typed matching](#typed-matching)                                                                                                                                     |
 | `Outcome.Decision()`               | The name of the handle's decision, `"deny"`                                                                                                                                               |
 | `Outcome.Name()`                   | The reason's name, `"no_rule_matched"`                                                                                                                                                    |
@@ -261,7 +268,46 @@ policy: decision deny has no reason "no_rule_mached" (did you mean "no_rule_matc
 decisions deployer and release_manager share payload type access.GrantData (give each decision its own payload type, like `type ReleaseManagerData GrantData`, which keeps its fields, so a type switch on the result tells them apart)
 ```
 
-Why reasons are declared names: [Decisions and reasons](/understanding/decisions/).
+A decision whose [reason list is open](/reference/kind-files/#open-reason-lists) takes `policy.AnyReason` among its reasons, in any place:
+
+```go
+var (
+	Block = policy.NewDecision[policy.None]("block", policy.AnyReason)
+	Route = policy.NewDecision[RouteData]("route", "pinned", "no_rule_matched", policy.AnyReason)
+)
+
+var (
+	Pinned        = Route.Reason("pinned")
+	NoRuleMatched = Route.Reason("no_rule_matched")
+)
+```
+
+- `Reasons()` lists what the kind declares: `pinned` and `no_rule_matched` for `Route`, nothing for `Block`.
+- `Reason` stays strict on an open decision. It names a declared reason, so a typo in Go code still panics at init.
+- `WithDefault`, `WithConflict`, `WithReasonPrecedence` and `WithExclusive` take declared reasons only. `NewKind` rejects a handle from `OpenReason` in any of them, because a kind names only the reasons it declares.
+- The host reads a reason a policy declared as a string: `res.Reason`, or `Entry.Reason` in a collecting kind. `res.Why()` returns the same handle `OpenReason` gives, so `res.Why() == Route.OpenReason("must_not_be_stored")` and `Route.OpenReason("must_not_be_stored").Is(res)` both work.
+- A host that switches on reasons it doesn't know ahead of time reads the string. `OpenReason` is for the reasons it does know, such as the ones its own [builder](/reference/go-builder/) policies declare.
+
+```go
+switch res.Why() {
+case Pinned:
+	// the kind's reason
+case NoRuleMatched:
+	// the default, or a rule that names it
+default:
+	log.Info("routed", "reason", res.Reason) // a reason the policy declared
+}
+```
+
+```text
+policy: decision route has no reason "must_not_be_stored" (route declares: pinned, no_rule_matched; OpenReason names a reason a policy declares)
+```
+
+```text
+policy: decision deny isn't open, so it has no reason beyond the ones it declares (declare it with policy.AnyReason, or use Reason)
+```
+
+Why reasons are declared names, and when an open list fits: [Decisions and reasons](/understanding/decisions/).
 
 ### Go type mapping
 

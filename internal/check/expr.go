@@ -1131,7 +1131,7 @@ func (c *Checker) field(x *ast.SelectorExpr, base types.Type, env *Env) (types.T
 
 // outcomeRef types `decision.reason`, a decision value naming one reason.
 // The operand has to be the decision's bare name, and the reason one the
-// decision declares.
+// decision declares, or on an open decision any plain identifier.
 func (c *Checker) outcomeRef(x *ast.SelectorExpr, env *Env) types.Type {
 	id, ok := x.X.(*ast.Ident)
 	if !ok || x.Optional {
@@ -1146,10 +1146,10 @@ func (c *Checker) outcomeRef(x *ast.SelectorExpr, env *Env) types.Type {
 			"`%s` is a decision value, not a decision's name, so `.%s` names no reason", id.Name, x.Sel.Name)
 		return types.Invalid
 	}
-	if d.HasReason(x.Sel.Name) {
+	if d.TakesReason(x.Sel.Name) {
 		return types.Decision
 	}
-	help := fmt.Sprintf("%s declares: %s", d.Name, strings.Join(d.Reasons, ", "))
+	help := d.Declares()
 	if closest, found := nearest(x.Sel.Name, d.Reasons); found {
 		help = fmt.Sprintf("did you mean `%s`? %s", closest, help)
 	}
@@ -1190,13 +1190,14 @@ func candidateType(d *kind.Decision) *types.Candidate {
 
 // narrow types `<candidates>.<reason>`, the candidates of l with one of
 // their decision's reasons. A payload field in that place is a field of
-// each candidate, which the error says how to read.
+// each candidate, which the error says how to read; that holds on an open
+// decision too, where any other name is a reason.
 func (c *Checker) narrow(x *ast.SelectorExpr, l *types.List, cand *types.Candidate, env *Env) types.Type {
 	d := env.Kind().Decision(cand.Decision)
-	if d.HasReason(x.Sel.Name) {
+	if d.HasReason(x.Sel.Name) || cand.Field(x.Sel.Name) == nil && d.TakesReason(x.Sel.Name) {
 		return l
 	}
-	help := fmt.Sprintf("%s declares: %s", d.Name, strings.Join(d.Reasons, ", "))
+	help := d.Declares()
 	if cand.Field(x.Sel.Name) != nil {
 		v := freeName(env)
 		help = fmt.Sprintf("`%s` is a field of each candidate, not of the list; read it per candidate, like `all %s in %s: %s.%s ...`",

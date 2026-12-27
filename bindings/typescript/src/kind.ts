@@ -4,7 +4,7 @@
 // what Go's Kind.Schema writes for the same kind, so a repository can
 // check the file in and the CLI can type-check policies against it.
 
-import { Decision, Outcome, type PayloadSpec, type ResultShape } from "./decision.js";
+import { anyReason, Decision, IDENT, isIdent, Outcome, type PayloadSpec, type ResultShape } from "./decision.js";
 import { SigilError } from "./errors.js";
 import { type AnyType, Defaulted, EnumType, type Fields, type FieldsIn, type In, OptionalType, type Out, StructType } from "./schema.js";
 import { type Policy, setResultShape, Sigil } from "./sigil.js";
@@ -220,8 +220,6 @@ export function defineKind<const S extends KindSpec>(name: string, spec: S): Kin
   return new Kind(name, spec);
 }
 
-const IDENT = /^[A-Za-z_][A-Za-z0-9_]*$/;
-
 /**
  * Renders the kind file, walking the kind in the order Go's builder does
  * so enums and struct types come out in the same order, and collects the
@@ -249,7 +247,7 @@ function render(name: string, spec: KindSpec, problems: string[]): string {
     if (byName.has(d.name)) problem(`decision ${d.name} is declared twice`);
     byName.set(d.name, d);
     if (!IDENT.test(d.name)) problem(`decision name ${JSON.stringify(d.name)} isn't an identifier`);
-    if (d.reasons.length === 0) problem(`decision ${d.name} declares no reasons`);
+    if (d.reasons.length === 0 && !d.open) problem(`decision ${d.name} declares no reasons`);
     const seen = new Set<string>();
     for (const r of d.reasons) {
       if (seen.has(r)) problem(`decision ${d.name} declares reason ${r} twice`);
@@ -269,10 +267,16 @@ function render(name: string, spec: KindSpec, problems: string[]): string {
     }
   }
 
+  // The help for a reason the kind names without declaring it on an open
+  // decision, as internal/kind's Undeclared writes it.
+  const undeclared = (d: AnyDecision, reason: string): string => {
+    const list = [...d.reasons, ...(isIdent(reason) ? [reason] : []), anyReason].join(" | ");
+    return `a kind names only the reasons it declares; declare it, like \`reason: ${list}\``;
+  };
   const declared = (o: Outcome, what: string): AnyDecision | undefined => {
     const d = byName.get(o.decision);
     if (d === undefined) problem(`${what} ${o}: decision ${o.decision} isn't one of the kind's`);
-    else if (!d.reasons.includes(o.reason)) problem(`${what} ${o}: decision ${o.decision} has no reason ${o.reason}`);
+    else if (!d.reasons.includes(o.reason)) problem(`${what} ${o}: decision ${o.decision} has no reason ${o.reason}`, d.open ? undeclared(d, o.reason) : undefined);
     return d;
   };
   const fallback = (o: Outcome | undefined, what: string) => {
@@ -307,7 +311,8 @@ function render(name: string, spec: KindSpec, problems: string[]): string {
     const names = reasons.filter((o) => o.decision === d.name).map((o) => o.reason);
     if (ranked.has(d.name)) problem(`reasonPrecedence ranks ${d.name} twice`);
     if (new Set(names).size !== names.length || d.reasons.some((x) => !names.includes(x)) || names.some((x) => !d.reasons.includes(x))) {
-      problem(`reasonPrecedence ${d.name} must name every reason of ${d.name} once`, `${d.name} declares: ${d.reasons.join(", ")}`);
+      const open = d.open ? "; a kind names only the reasons it declares, and a reason a policy declares ranks below all of them" : "";
+      problem(`reasonPrecedence ${d.name} must name every reason of ${d.name} once`, `${d.name} declares: ${d.reasons.join(", ")}${open}`);
     }
     ranked.set(d.name, names);
   }
@@ -387,7 +392,7 @@ function render(name: string, spec: KindSpec, problems: string[]): string {
   if (functions.length > 0) out += "\n";
   for (const [fname, f] of functions) out += `fn ${fname}(${f.params.map((p) => p.sigil).join(", ")}) -> ${f.result.sigil}\n`;
   for (const d of decisions) {
-    out += `\ndecision ${d.name} {\n  reason: ${d.reasons.join(" | ")}\n`;
+    out += `\ndecision ${d.name} {\n  reason: ${[...d.reasons, ...(d.open ? [anyReason] : [])].join(" | ")}\n`;
     for (const [field, f] of Object.entries(d.payload)) {
       if (f instanceof Defaulted) {
         let value: string;

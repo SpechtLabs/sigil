@@ -430,7 +430,9 @@ func (b *Block) Assert(reason string, cond Expr[bool]) {
 //	b.Decide(deploy.Review.Reason("service_owner"), build.Arg("approvers", approvers))
 //
 // render `deny(reason: change_freeze)` and `review(reason: service_owner,
-// approvers: approvers)`.
+// approvers: approvers)`. On an open decision, a
+// [policy.Decision.OpenReason] handle names a reason the policy declares
+// itself.
 func (b *Block) Decide(o policy.Outcome, args ...Argument) {
 	b.b.decide(callSite("(*Block).Decide"), o, args)
 }

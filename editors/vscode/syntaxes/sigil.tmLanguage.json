@@ -133,14 +133,18 @@
       ]
     },
     "reason-field": {
-      "comment": "reason is a keyword only as a decision's first field. Its list may continue on lines that start with |.",
+      "comment": "reason is a keyword only as a decision's first field. Its list may continue on lines that start with |. any opens the list to the reasons policies declare.",
       "begin": "\\b(reason)\\s*(:)",
       "beginCaptures": {
         "1": { "name": "keyword.other.sigil" },
         "2": { "name": "punctuation.separator.colon.sigil" }
       },
       "end": "(?=\\})|^(?!\\s*\\|)",
-      "patterns": [{ "include": "#comment" }, { "include": "#alternatives" }]
+      "patterns": [
+        { "include": "#comment" },
+        { "name": "keyword.other.sigil", "match": "\\bany\\b" },
+        { "include": "#alternatives" }
+      ]
     },
     "payload-field": {
       "begin": "\\b([A-Za-z_][A-Za-z0-9_]*)\\s*(:)",

@@ -18,6 +18,8 @@
 //     decision a `collect one` kind ranks highest.
 //   - duplicate-invocation: a policy is invoked twice with the same
 //     arguments, in any order, other than in two arms of one match.
+//   - similar-reason: a reason a policy declares on an open decision is
+//     one edit away from another reason of the decision.
 //   - qualified-imports: a selective import is used. Off by default.
 //   - path-matches-name: a document's name doesn't match its file's path.
 //     Off by default.
@@ -38,6 +40,7 @@ import (
 	"github.com/spechtlabs/sigil/internal/bundle"
 	"github.com/spechtlabs/sigil/internal/diag"
 	"github.com/spechtlabs/sigil/internal/kind"
+	"github.com/spechtlabs/sigil/internal/types"
 )
 
 // Levels a lint can be set to.
@@ -56,6 +59,7 @@ const (
 	GatedAssert         = "gated-assert"
 	GatedDeny           = "gated-deny"
 	DuplicateInvocation = "duplicate-invocation"
+	SimilarReason       = "similar-reason"
 	QualifiedImports    = "qualified-imports"
 	PathMatchesName     = "path-matches-name"
 )
@@ -69,6 +73,7 @@ var All = []Lint{
 	{Name: GatedAssert, Default: Warn, Summary: "A policy holding asserts, directly or through its own invocations, is invoked under `when` or in a match arm and isn't required."},
 	{Name: GatedDeny, Default: Warn, Summary: "A policy holding constructors of the decision a `collect one` kind ranks highest is invoked under `when` or in a match arm and isn't required."},
 	{Name: DuplicateInvocation, Default: Warn, Summary: "A policy is invoked twice with the same arguments, in any order, other than in two arms of one match."},
+	{Name: SimilarReason, Default: Warn, Summary: "A reason a policy declares on an open decision is one edit away from another reason of the decision."},
 	{Name: QualifiedImports, Default: Off, Summary: "A selective import is used."},
 	{Name: PathMatchesName, Default: Off, Summary: "A document's name doesn't match its file's path."},
 }
@@ -227,6 +232,7 @@ func (l *linter) doc(d *bundle.Document) {
 	l.unusedLets(d, stmts)
 	l.shadows(d)
 	l.invocations(d, stmts)
+	l.reasons(d, stmts)
 	l.pathMatchesName(d, header)
 }
 
@@ -455,6 +461,140 @@ func (l *linter) deny() string {
 		return l.o.Kind.Precedence[0]
 	}
 	return ""
+}
+
+// reasonUse is one place a document names a reason of an open decision
+// that the decision doesn't declare: a constructor's `reason:`, or a
+// `decision.reason` or `outcome.decision.reason` in an expression.
+type reasonUse struct {
+	d  *kind.Decision
+	id *ast.Ident
+}
+
+// reasons runs the lints on the reasons a document declares by using
+// them, which only an open decision lets it.
+func (l *linter) reasons(d *bundle.Document, stmts []ast.Stmt) {
+	if !slices.ContainsFunc(l.o.Kind.Decisions, func(dec *kind.Decision) bool { return dec.Open }) {
+		return
+	}
+	var uses []reasonUse
+	add := func(dec *kind.Decision, id *ast.Ident) {
+		if dec != nil && dec.Open && !dec.HasReason(id.Name) {
+			uses = append(uses, reasonUse{d: dec, id: id})
+		}
+	}
+	walkStmts(stmts, func(s ast.Stmt) {
+		if call, ok := s.(*ast.CallStmt); ok {
+			if id := d.Info.Reasons[call]; id != nil {
+				add(d.Info.Constructors[call], id)
+			}
+		}
+		eachExpr(d, s, func(x ast.Expr) {
+			ast.Inspect(x, func(e ast.Expr) bool {
+				if sel, ok := e.(*ast.SelectorExpr); ok {
+					add(l.reasonRef(d, sel), sel.Sel)
+				}
+				return true
+			})
+		})
+	})
+	sort.SliceStable(uses, func(i, j int) bool { return uses[i].id.Pos().Offset < uses[j].id.Pos().Offset })
+	l.similarReasons(d, uses)
+}
+
+// reasonRef returns the decision whose reason the selector x names in an
+// expression: `route.pinned`, a decision value, or `outcome.route.pinned`,
+// the candidates narrowed to one reason. It returns nil for any other
+// selector, such as a candidate's payload field.
+func (l *linter) reasonRef(d *bundle.Document, x *ast.SelectorExpr) *kind.Decision {
+	switch recv := x.X.(type) {
+	case *ast.Ident:
+		if d.Info.Types[x] == types.Decision {
+			return l.o.Kind.Decision(recv.Name)
+		}
+	case *ast.SelectorExpr:
+		if _, ok := recv.X.(*ast.Outcome); !ok {
+			return nil
+		}
+		// The narrowed list keeps the type of the list it narrows; a
+		// payload field read off the list is an error the checker
+		// reported, so the document isn't here.
+		if dec := l.o.Kind.Decision(recv.Sel.Name); dec != nil && dec.Field(x.Sel.Name) == nil && x.Sel.Name != "reason" {
+			return dec
+		}
+	}
+	return nil
+}
+
+// similarReasons reports each reason a document declares that is one
+// edit away from a reason its decision declares, or from another the
+// document gave the decision first: on an open decision a misspelled
+// reason compiles, as a reason of its own. Each name is reported once,
+// where it first appears.
+func (l *linter) similarReasons(d *bundle.Document, uses []reasonUse) {
+	type seen struct {
+		name string
+		line int
+	}
+	first := map[string][]seen{} // the document's own reasons so far, by decision
+	for _, u := range uses {
+		name, dec := u.id.Name, u.d
+		known := first[dec.Name]
+		if slices.ContainsFunc(known, func(s seen) bool { return s.name == name }) {
+			continue
+		}
+		first[dec.Name] = append(known, seen{name: name, line: u.id.Pos().Line})
+		why := fmt.Sprintf("%s takes any reason, so a misspelled one compiles as a reason of its own", dec.Name)
+		if i := slices.IndexFunc(dec.Reasons, func(r string) bool { return oneEdit(name, r) }); i >= 0 {
+			l.reportf(SimilarReason, d, u.id, fmt.Sprintf("did you mean `%s`? %s, which ranks below every reason %s declares", dec.Reasons[i], why, dec.Name),
+				"reason %s is one edit away from %s, which %s declares", name, dec.Reasons[i], dec.Name)
+			continue
+		}
+		if i := slices.IndexFunc(known, func(s seen) bool { return oneEdit(name, s.name) }); i >= 0 {
+			l.reportf(SimilarReason, d, u.id, fmt.Sprintf("did you mean `%s`? %s", known[i].name, why),
+				"reason %s is one edit away from %s, a reason of %s on line %d", name, known[i].name, dec.Name, known[i].line)
+		}
+	}
+}
+
+// oneEdit reports whether a and b are two names an author most likely
+// meant as one: a single insertion, deletion, substitution or swap of
+// adjacent letters apart, or apart in case alone. Names that count something
+// off, `tier1` and `tier2` or `zone_a` and `zone_b`, are a series rather
+// than a typo, and names under four letters are too short to tell.
+func oneEdit(a, b string) bool {
+	if a == b || min(len(a), len(b)) < 4 || diag.Distance(a, b) > 1 {
+		return false
+	}
+	return !series(a, b)
+}
+
+// series reports whether a and b differ in one character that numbers or
+// letters them: a digit, or a letter that is a word of its own between
+// underscores.
+func series(a, b string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	at := -1
+	for i := range len(a) {
+		if a[i] == b[i] {
+			continue
+		}
+		if at >= 0 {
+			return false // a swap of adjacent letters
+		}
+		at = i
+	}
+	if at < 0 {
+		return false
+	}
+	digit := func(c byte) bool { return c >= '0' && c <= '9' }
+	if digit(a[at]) && digit(b[at]) {
+		return true
+	}
+	alone := (at == 0 || a[at-1] == '_') && (at == len(a)-1 || a[at+1] == '_')
+	return alone
 }
 
 func (l *linter) pathMatchesName(d *bundle.Document, header ast.Node) {

@@ -467,6 +467,16 @@ milestones:
           fold, check exclusive, rank, count with `*ConflictError`. Replaced the positional
           tie-break the evaluator had.
         reference: https://github.com/SpechtLabs/sigil/blob/main/docs/reference/evaluation.md
+      - title: Open reason lists
+        state: DONE
+        requirement: SHOULD
+        description: |
+          `reason: a | any` in a kind file, and `policy.AnyReason` in `NewDecision`, let a policy
+          name a reason of its own on that decision. The kind still names only the reasons it
+          declares, and a reason a policy declares ranks below them. `sigil breaking`, `sigil gen
+          go`, the language server, the editor grammars and the TypeScript and Rust packages
+          follow.
+        reference: https://github.com/SpechtLabs/sigil/blob/main/docs/reference/kind-files.md
       - title: Go API for compiling and evaluating
         state: DONE
         requirement: MUST
@@ -592,9 +602,9 @@ milestones:
         requirement: SHOULD
         description: |
           `unused-import`, `unused-let`, `shadowed-kind-name`, `gated-assert`, `gated-deny`,
-          `duplicate-invocation`, `qualified-imports` and `path-matches-name`, reported by
-          `sigil check`, with levels set per repository in `sigil.yaml`.
-        reference: https://github.com/SpechtLabs/sigil/blob/main/docs/reference/cli.md
+          `duplicate-invocation`, `similar-reason`, `qualified-imports` and `path-matches-name`,
+          reported by `sigil check`, with levels set per repository in `sigil.yaml`.
+        reference: https://github.com/SpechtLabs/sigil/blob/main/docs/reference/lints.md
       - title: policytest package for go test
         state: DONE
         requirement: SHOULD

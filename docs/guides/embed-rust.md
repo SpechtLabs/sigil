@@ -111,6 +111,31 @@ decision page has no reason "critcal_alert"
 
 `Decision::try_reason` returns the same error as a value. Every call of the builder is in [The kind builder](/reference/wasm/#defining-a-kind-in-rust).
 
+### Let policies name their own reasons
+
+The decisions above are closed: a rule gives one of the reasons the kind declares, and any other name is a compile error. That's right when the program acts on the reason. When the policy author owns the vocabulary of reasons, open the list by passing `ANY_REASON` among the reasons. A router is the usual case: each rule is a reason of its own, and the host only writes the reason to a trace.
+
+```rust
+use sigil::{ANY_REASON, Decision, Type};
+
+let block = Decision::new("block", [ANY_REASON]);
+let route = Decision::new("route", ["pinned", "no_rule_matched", ANY_REASON])
+    .field_default("target", Type::string(), json!("default"));
+```
+
+The kind file prints `any` last, as `reason: any` and `reason: pinned | no_rule_matched | any`. A policy may now write any plain identifier that isn't a keyword as the reason, and using a reason is what declares it:
+
+```sigil
+when model == "sol" {
+  route(reason: fill_bedrock_quota, target: "bedrock")
+}
+```
+
+- `route.is_open()` says whether the list is open. `route.reasons()` lists the declared reasons, without `any`.
+- The host reads the reason as a string, from `res.reason` or from an entry of `match_all`.
+- `route.reason("pinned")` stays strict and knows only the declared reasons. `route.open_reason("fill_bedrock_quota")` returns a handle for a reason a policy declares, which a test can check a result against with `is`. Nothing checks that name against a list, so a typo in it compiles. It panics on a closed decision and on a name that can't be a reason, and `try_open_reason` returns the same error as a value.
+- A kind can't reserve or rank a reason it doesn't declare. `default_outcome`, `conflict`, `rank_outcomes` and `exclusive` take declared reasons only, and `build` rejects any other. A reason a policy declares ranks below every declared reason and ties with the other ones policies declare.
+
 ## Export the kind file
 
 The `sigil` CLI and other hosts read the kind as a kind file. `schema()` writes it byte for byte as Go's `Kind.Schema` writes the same kind. Add `src/bin/export-kind.rs`:

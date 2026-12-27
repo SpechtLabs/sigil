@@ -244,7 +244,8 @@ func (e *Expect) check(k *kind.Kind) []*Error {
 }
 
 // entryErrors checks that an expected entry names a declared decision,
-// reason and payload fields.
+// reason and payload fields. An open decision takes a reason it doesn't
+// declare, as it does in a policy.
 func entryErrors(k *kind.Kind, en Entry) []*Error {
 	names := make([]string, len(k.Decisions))
 	for i, d := range k.Decisions {
@@ -257,8 +258,12 @@ func entryErrors(k *kind.Kind, en Entry) []*Error {
 	case d == nil:
 		return []*Error{{Msg: fmt.Sprintf("the kind has no decision %q", en.Decision), Help: hint(en.Decision, names)}}
 	case en.Reason == "":
-		return []*Error{{Msg: fmt.Sprintf("expected %s has no reason", en.Decision), Help: "asserting the reason catches a decision made for the wrong reason; " + d.Name + " declares: " + strings.Join(d.Reasons, ", ")}}
-	case !d.HasReason(en.Reason):
+		return []*Error{{Msg: fmt.Sprintf("expected %s has no reason", en.Decision), Help: "asserting the reason catches a decision made for the wrong reason; " + d.Declares()}}
+	case d.Open && !d.TakesReason(en.Reason):
+		// An open decision takes any reason a policy can write, so only a
+		// name no policy can write is wrong here.
+		return []*Error{{Msg: fmt.Sprintf("decision %s can't have the reason %q", d.Name, en.Reason), Help: "a reason is a plain identifier, not a keyword; " + d.Declares()}}
+	case !d.TakesReason(en.Reason):
 		return []*Error{{Msg: fmt.Sprintf("decision %s has no reason %q", d.Name, en.Reason), Help: hint(en.Reason, d.Reasons)}}
 	}
 	var errs []*Error

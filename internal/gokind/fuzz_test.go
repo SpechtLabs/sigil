@@ -98,10 +98,11 @@ type roundTripPayload struct {
 func FuzzGoKindRoundTrip(f *testing.F) {
 	f.Add(int64(0), "", false)
 	f.Add(int64(-9223372036854775808), "\"\n世界", true)
+	f.Add(int64(1), "open", false)
 	f.Fuzz(func(t *testing.T, n int64, s string, all bool) {
 		opts := gokind.Options{Name: "Generated", Version: 2, Accepts: new(1), Input: reflect.TypeFor[struct{}](), Collect: all,
 			Enums:     []gokind.Enum{{Type: reflect.TypeFor[Tier](), Values: []string{"critical", "standard"}}},
-			Decisions: []gokind.Decision{{Name: "allow", Payload: reflect.TypeFor[roundTripPayload](), Reasons: []string{"ok"}}},
+			Decisions: []gokind.Decision{{Name: "allow", Payload: reflect.TypeFor[roundTripPayload](), Reasons: []string{"ok"}, Open: n&1 == 1}},
 			Default:   &gokind.Default{Decision: "allow", Reason: "ok"},
 		}
 		if !all {

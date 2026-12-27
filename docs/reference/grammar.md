@@ -146,7 +146,7 @@ A `Call` is either a decision constructor or a policy invocation, and the parser
 
 | Name is                | `Call` is            | Arguments                                                                                              |
 | ---------------------- | -------------------- | ------------------------------------------------------------------------------------------------------ |
-| A decision of the kind | Decision constructor | All named, in any order: `reason:` with one of the decision's declared reasons, and the payload fields |
+| A decision of the kind | Decision constructor | All named, in any order: `reason:` with one of the decision's declared reasons, or any name when the decision's [reason list is open](/reference/kind-files/#open-reason-lists), and the payload fields |
 | An imported policy     | Policy invocation    | All named                                                                                              |
 | Anything else          | Compile error        |                                                                                                        |
 
@@ -196,7 +196,8 @@ DecisionDecl ::= "decision" Ident "{" DecisionField* "}"
                | "decision" Ident ( "(" ( PayloadField ( "," PayloadField )* ","? )? ")" )? "{" Ident+ "}"
                                                       /* old form; the kind loader rejects it */
 DecisionField ::= ReasonField | PayloadField
-ReasonField  ::= "reason" ":" Ident ( "|" Ident )*    /* "reason" is an identifier */
+ReasonField  ::= "reason" ":" ( "any" | Ident ( "|" Ident )* ( "|" "any" )? )
+                                                      /* "reason" is an identifier; "any" opens the list */
 PayloadField ::= Name ":" Type ( "=" Expr )?
 PrecedenceDecl ::= "precedence" ( Ident ":" )? Ident ( ">" Ident )*   /* "d:" scopes it to d's reasons */
 ExclusiveDecl ::= "exclusive" Outcome ( "," Outcome )+
@@ -210,7 +211,7 @@ ConflictDecl ::= "conflict" Call
 `type Version ordered`, for [host-ordered types](/project/planned/#host-ordered-types), doesn't parse yet.
 :::
 
-That an enum's values are unique, that a decision has exactly one `ReasonField` and that it doesn't name a type, that a kind declares `collect` once, that `collect one` comes with a `precedence` over decisions, that `precedence` names every decision (or every reason of its decision) once, that an `ExclusiveDecl` names declared outcomes, that defaults, and the payloads of `default` and `conflict`, are constants, and that only a `collect one` kind declares a `conflict`, at most once, are semantic rules, checked after parsing. See [Kind files](/reference/kind-files/).
+That an enum's values are unique, that a decision has exactly one `ReasonField` and that it doesn't name a type, that a kind declares `collect` once, that `collect one` comes with a `precedence` over decisions, that `precedence` names every decision (or every declared reason of its decision) once, that an `ExclusiveDecl` names declared outcomes, that defaults, and the payloads of `default` and `conflict`, are constants, and that only a `collect one` kind declares a `conflict`, at most once, are semantic rules, checked after parsing. See [Kind files](/reference/kind-files/).
 
 ## Types
 
@@ -266,7 +267,7 @@ Syntax alone accepts a few things the checker rejects:
 | Arm after an unguarded `_`                | Yes                               | A compile error: the arm can never fit                                                                                    |
 | Call statement                            | On any identifier                 | A compile error unless the name is a decision or an imported policy                                                       |
 | Pattern after `like` or `matches`         | Any expression                    | A compile error unless it's a string literal                                                                              |
-| `reason:` value                           | Any expression                    | A compile error unless it's a declared reason name                                                                        |
+| `reason:` value                           | Any expression                    | A compile error unless it's a declared reason name, or a bare name on an open decision                                    |
 | Positional reason, `deny(soak_too_short)` | Yes                               | A compile error whose help is the labeled call; `sigil fmt` rewrites it                                                   |
 | `decision name(fields) { reasons }`       | Yes                               | A kind loader error whose help is the new form; `sigil fmt` rewrites it                                                   |
 | Header without `@N`                       | Yes                               | A compile error that suggests the kind's current version                                                                  |
@@ -365,6 +366,8 @@ Other boundaries work the same way:
 - In a `type` body, a field's type ends where the next `Name :` begins, because a type never continues with a name.
 - In a decision body, a payload field's default ends where the next `Name :` begins too. A keyword followed by `:` counts as a name there, so in `scope: string = "" in: bool` the `in` starts the next field instead of continuing the default as an operator.
 - An enum's value list, and a decision's `reason:` list, end at the first token after a value that isn't `|`. A list can break across lines, and `|` may start a line.
+
+In a `ReasonField`, `any` is the keyword and never a reason's name. The parser reports an `any` that isn't the last alternative, or a second one, and keeps the declaration, so one misplaced `any` gives one error.
 
 ### Match arms
 

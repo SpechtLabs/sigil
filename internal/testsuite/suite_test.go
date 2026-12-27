@@ -60,6 +60,26 @@ decision write {
 
 collect all
 `
+	// routingKind's decisions take reasons a policy declares: route next
+	// to the two it declares itself, block with none of its own.
+	routingKind = `kind Routing version 1
+
+input model: string
+
+decision block {
+  reason: any
+}
+
+decision route {
+  reason: pinned | no_rule_matched | any
+  target: string = "default"
+}
+
+collect one
+precedence block > route
+
+default route(reason: no_rule_matched)
+`
 )
 
 func TestIsTestFile(t *testing.T) {
@@ -209,6 +229,29 @@ func TestValidate(t *testing.T) {
   - name: a
     input: {}
     expect: {decision: allow, reason: admn}`, errs: []string{`decision allow has no reason "admn"`}},
+		{name: "a declared reason of an open decision", kind: routingKind, cases: `
+  - name: a
+    input: {}
+    expect: {decision: route, reason: pinned}`},
+		{name: "a reason a policy declares", kind: routingKind, cases: `
+  - name: a
+    input: {}
+    expect: {decision: route, reason: fill_bedrock_quota, payload: {target: bedrock}}
+  - name: b
+    input: {}
+    expect: {decision: block, reason: sandbox}`},
+		{name: "no reason on an open decision", kind: routingKind, cases: `
+  - name: a
+    input: {}
+    expect: {decision: block}`, errs: []string{"expected block has no reason"}},
+		{name: "a keyword as the reason of an open decision", kind: routingKind, cases: `
+  - name: a
+    input: {}
+    expect: {decision: route, reason: any}`, errs: []string{`decision route can't have the reason "any"`}},
+		{name: "text as the reason of an open decision", kind: routingKind, cases: `
+  - name: a
+    input: {}
+    expect: {decision: block, reason: no models here}`, errs: []string{`decision block can't have the reason "no models here"`}},
 		{name: "unknown payload field", kind: accessKind, cases: `
   - name: a
     input: {}
@@ -348,6 +391,37 @@ cases:
 	}
 	for i, e := range errs {
 		if !strings.Contains(e.Display(), want[i]) {
+			t.Errorf("error %d = %q, want %q", i, e.Display(), want[i])
+		}
+	}
+}
+
+// TestValidateOpenReasonHints checks the help of the two problems an
+// expected reason of an open decision can have.
+func TestValidateOpenReasonHints(t *testing.T) {
+	src := `policy: p
+cases:
+  - name: a
+    input: {}
+    expect: {decision: block}
+  - name: b
+    input: {}
+    expect: {decision: route, reason: any}
+`
+	s, perr := testsuite.Parse("t_test.yaml", []byte(src))
+	if perr != nil {
+		t.Fatal(perr)
+	}
+	errs := s.Validate(loadKind(t, routingKind))
+	want := []string{
+		`t_test.yaml:3: case "a": expected block has no reason (asserting the reason catches a decision made for the wrong reason; block takes any reason)`,
+		`t_test.yaml:6: case "b": decision route can't have the reason "any" (a reason is a plain identifier, not a keyword; route declares: pinned, no_rule_matched, and takes any other reason)`,
+	}
+	if len(errs) != len(want) {
+		t.Fatalf("Validate() = %v", errs)
+	}
+	for i, e := range errs {
+		if e.Display() != want[i] {
 			t.Errorf("error %d = %q, want %q", i, e.Display(), want[i])
 		}
 	}

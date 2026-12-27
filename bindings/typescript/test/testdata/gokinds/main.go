@@ -22,6 +22,7 @@ func main() {
 		"Everything":   everything().Schema(),
 		"Collecting":   collecting().Schema(),
 		"Minimal":      minimal().Schema(),
+		"Routing":      routing().Schema(),
 	}
 	enc := json.NewEncoder(os.Stdout)
 	enc.SetIndent("", "  ")
@@ -220,4 +221,27 @@ func minimal() *policy.Kind[minInput] {
 
 type minInput struct {
 	Who string `policy:"who"`
+}
+
+// routing is a kind with open decisions: route declares two reasons and
+// takes any other, block declares none.
+func routing() *policy.Kind[rtInput] {
+	block := policy.NewDecision[policy.None]("block", policy.AnyReason)
+	route := policy.NewDecision[rtRoute]("route", "pinned", "no_rule_matched", policy.AnyReason)
+	return policy.NewKind[rtInput]("Routing",
+		policy.WithVersion(1),
+		policy.WithDecisions(block, route),
+		policy.WithReasonPrecedence(route.Reason("pinned"), route.Reason("no_rule_matched")),
+		policy.WithExclusive(block, route.Reason("pinned")),
+		policy.WithDefault(route.Reason("no_rule_matched")),
+	)
+}
+
+type rtInput struct {
+	Model  string `policy:"model"`
+	Pinned bool   `policy:"pinned"`
+}
+
+type rtRoute struct {
+	Target string `policy:"target,default=\"default\""`
 }

@@ -185,7 +185,7 @@ func Arg[T any](name string, x Expr[T]) Argument
 | `p.Invoke(build.Extern("deploy.guardrails"), build.Arg("min_soak", minSoak))` | `guardrails(min_soak: min_soak)`, and `use deploy.guardrails` |
 | `p.Comment("Owners review their own services.")` | `// Owners review their own services.` before the next statement |
 
-- `Decide` takes the decision and reason from a [reason handle](/reference/go-api/#decisions-and-reasons). A misspelled reason panics at the handle, not here. A `reason` argument is an error.
+- `Decide` takes the decision and reason from a [reason handle](/reference/go-api/#decisions-and-reasons). A misspelled reason panics at the handle, not here. A `reason` argument is an error. On a decision with an [open reason list](/reference/kind-files/#open-reason-lists), `deploy.Route.OpenReason("fill_bedrock_quota")` names a reason the policy declares.
 - `Arg` names a payload field or an invoked policy's param. A name given twice is an error.
 - Invocation arguments are constants and the invoking policy's own params, as in [Policy invocation](/reference/policy-files/#policy-invocation).
 - A `Comment` text of several lines, split at `\r\n`, `\r` and `\n`, renders as several comment lines. On a module with no statement after it, the comment ends the file.

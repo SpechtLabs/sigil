@@ -356,12 +356,18 @@ func (v *view) decisionItem(k *kind.Kind, d *kind.Decision) item {
 // through leaves a constructor that checks. A field whose type has no
 // literal, such as an optional or a struct, is left out rather than left
 // empty, which wouldn't parse. The reason completes after `reason: ` with
-// the others.
+// the others. An open decision's reason is always a placeholder, since
+// the policy may name its own: the first declared reason, or the word
+// `reason` when the decision declares none.
 func constructorSnippet(d *kind.Decision) string {
 	n := 1
-	reason := reasonArg + ": " + d.Reasons[0]
-	if len(d.Reasons) > 1 {
-		reason = reasonArg + ": ${1:" + escapePlaceholder(d.Reasons[0]) + "}"
+	first := reasonArg
+	if len(d.Reasons) > 0 {
+		first = d.Reasons[0]
+	}
+	reason := reasonArg + ": " + first
+	if len(d.Reasons) > 1 || d.Open {
+		reason = reasonArg + ": ${1:" + escapePlaceholder(first) + "}"
 		n++
 	}
 	args := []string{reason}
@@ -594,7 +600,7 @@ func (v *view) argItems(c *cursor) []item {
 	case check.DecisionName:
 		d := env.Kind().Decision(c.call)
 		if !slices.Contains(c.args, reasonArg) {
-			out = append(out, item{label: reasonArg, insert: reasonArg + ": ", kind: protocol.CompletionField, detail: reasonArg + ": " + strings.Join(d.Reasons, " | "), rank: rankExpected})
+			out = append(out, item{label: reasonArg, insert: reasonArg + ": ", kind: protocol.CompletionField, detail: reasonArg + ": " + d.ReasonList(), rank: rankExpected})
 		}
 		for _, f := range d.Fields {
 			if slices.Contains(c.args, f.Name) {
@@ -623,7 +629,9 @@ func (v *view) argItems(c *cursor) []item {
 }
 
 // reasonItems completes a constructor's reason: the reasons its decision
-// declares.
+// declares and, for an open decision, the ones the file's own
+// constructors of it already use, so a second rule for the same reason
+// spells it the same way.
 func (v *view) reasonItems(c *cursor) []item {
 	k := v.kindNamed(c.kind)
 	if k == nil {
@@ -637,6 +645,32 @@ func (v *view) reasonItems(c *cursor) []item {
 	for i, r := range d.Reasons {
 		out[i] = item{label: r, kind: protocol.CompletionEnumMember, detail: "reason of " + d.Name, rank: rankExpected}
 	}
+	for _, r := range v.usedReasons(d, c.start) {
+		out = append(out, item{label: r, kind: protocol.CompletionEnumMember, detail: "reason of " + d.Name + ", used in this file", rank: rankName})
+	}
+	return out
+}
+
+// usedReasons lists the reasons the file's constructors give the open
+// decision d that d doesn't declare, sorted. A closed decision has none.
+// The reason that starts at offset typing is the one being typed, which
+// isn't offered back to its author.
+func (v *view) usedReasons(d *kind.Decision, typing int) []string {
+	if !d.Open {
+		return nil
+	}
+	var out []string
+	for _, doc := range v.docs {
+		if doc.Info == nil {
+			continue
+		}
+		for call, r := range doc.Info.Reasons {
+			if call.Name.Name == d.Name && r.Pos().Offset != typing && !d.HasReason(r.Name) && !slices.Contains(out, r.Name) {
+				out = append(out, r.Name)
+			}
+		}
+	}
+	slices.Sort(out)
 	return out
 }
 
@@ -1056,6 +1090,9 @@ func (v *view) qualifiedItems(t token.Token, env *check.Env) ([]item, bool) {
 		for _, r := range d.Reasons {
 			out = append(out, item{label: r, kind: protocol.CompletionEnumMember, detail: "reason of " + d.Name, rank: rankName})
 		}
+		for _, r := range v.usedReasons(d, -1) {
+			out = append(out, item{label: r, kind: protocol.CompletionEnumMember, detail: "reason of " + d.Name + ", used in this file", rank: rankName})
+		}
 	default:
 		return nil, false
 	}
@@ -1091,6 +1128,9 @@ func (v *view) fieldItems(t types.Type, k *kind.Kind) []item {
 		out := make([]item, len(d.Reasons))
 		for i, r := range d.Reasons {
 			out[i] = item{label: r, kind: protocol.CompletionEnumMember, detail: "the " + d.Name + " candidates with reason " + r, rank: rankName}
+		}
+		for _, r := range v.usedReasons(d, -1) {
+			out = append(out, item{label: r, kind: protocol.CompletionEnumMember, detail: "the " + d.Name + " candidates with reason " + r, rank: rankName})
 		}
 		return out
 	}

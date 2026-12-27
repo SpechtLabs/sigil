@@ -513,6 +513,14 @@ func (p *parser) parseNamedArg() *ast.NamedArg {
 	a := &ast.NamedArg{Name: p.parseName("an argument name")}
 	p.expect(token.Colon, "")
 	p.after = ast.OpInvalid
+	if a.Name.Name == reasonField && p.tok.Kind == token.KwAny {
+		// `reason: any` copied from a kind file, where it opens a
+		// decision's reason list. Here `any` would start a quantifier.
+		if next := p.peek().Kind; next == token.RParen || next == token.Comma {
+			p.errorTok(p.tok, "`any` isn't a reason",
+				"`reason: any` in a kind file lets a policy name its own reason; name one here, like `reason: quota_exhausted`")
+		}
+	}
 	a.Value = p.parseExpr(lowest)
 	return a
 }

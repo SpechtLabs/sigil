@@ -563,14 +563,23 @@ func (c *Checker) constructor(s *ast.CallStmt, env *Env) {
 
 // reasonArg checks the reason a constructor, or a kind's default, gives
 // decision d: the named argument `reason:`, in any position, holding a
-// bare name d declares. The name is a reason, not a value, so it's never
-// resolved against the document's names. A reason written first without
-// its label is the old form, and the error spells out the call with the
-// label. It returns the reason's name, or nil after reporting what's
-// wrong. env is nil for the default, which has no document around it.
+// bare name d declares, or on an open decision any bare name. The name is
+// a reason, not a value, so it's never resolved against the document's
+// names. A reason written first without its label is the old form, and
+// the error spells out the call with the label. It returns the reason's
+// name, or nil after reporting what's wrong. env is nil for the default
+// and the conflict outcome, which have no document around them; a kind
+// names only the reasons it declares, so there an open decision takes no
+// other reason either.
 func (c *Checker) reasonArg(s *ast.CallStmt, d *kind.Decision, env *Env) *ast.Ident {
-	// The help that lists the reasons is only built for an error.
-	declares := func() string { return d.Name + " declares: " + strings.Join(d.Reasons, ", ") }
+	// The helps are only built for an error.
+	declares := d.Declares
+	rule := "a reason is one of the names the kind declares"
+	names := "reasons are declared names, not strings"
+	if d.Open {
+		rule = "a reason is a bare name, never computed"
+		names = "reasons are bare names, not strings"
+	}
 	var named *ast.NamedArg
 	for _, arg := range s.Args {
 		switch {
@@ -591,19 +600,22 @@ func (c *Checker) reasonArg(s *ast.CallStmt, d *kind.Decision, env *Env) *ast.Id
 	}
 	switch r := named.Value.(type) {
 	case *ast.Ident:
-		if d.HasReason(r.Name) {
+		if d.HasReason(r.Name) || d.Open && env != nil {
 			c.record(r, types.Decision)
 			return r
 		}
 		help := declares()
-		if closest, ok := nearest(r.Name, d.Reasons); ok {
+		switch closest, ok := nearest(r.Name, d.Reasons); {
+		case ok:
 			help = fmt.Sprintf("did you mean `%s`? %s", closest, declares())
+		case d.Open:
+			help = d.Undeclared(r.Name)
 		}
 		c.errorf(r, help, "decision %s has no reason `%s`", d.Name, r.Name)
 	case *ast.StringLit:
-		help := fmt.Sprintf("reasons are declared names, not strings; %s", declares())
-		if d.HasReason(r.Value) {
-			help = fmt.Sprintf("reasons are declared names, not strings; write `reason: %s`", r.Value)
+		help := fmt.Sprintf("%s; %s", names, declares())
+		if d.HasReason(r.Value) || env != nil && d.TakesReason(r.Value) {
+			help = fmt.Sprintf("%s; write `reason: %s`", names, r.Value)
 		}
 		c.errorf(r, help, "decision reason must be a bare name")
 	case *ast.SelectorExpr:
@@ -611,13 +623,13 @@ func (c *Checker) reasonArg(s *ast.CallStmt, d *kind.Decision, env *Env) *ast.Id
 			c.qualifiedReason(r, d, declares())
 			break
 		}
-		c.errorf(r, fmt.Sprintf("a reason is one of the names the kind declares; put dynamic text in a `detail` field. %s", declares()),
+		c.errorf(r, fmt.Sprintf("%s; put dynamic text in a `detail` field. %s", rule, declares()),
 			"decision reason must be a bare name")
 		if env != nil {
 			c.Expr(r, env)
 		}
 	default:
-		c.errorf(named.Value, fmt.Sprintf("a reason is one of the names the kind declares; put dynamic text in a `detail` field. %s", declares()),
+		c.errorf(named.Value, fmt.Sprintf("%s; put dynamic text in a `detail` field. %s", rule, declares()),
 			"decision reason must be a bare name")
 		if env != nil {
 			c.Expr(named.Value, env)
@@ -653,11 +665,11 @@ func (c *Checker) positionalReason(s *ast.CallStmt, d *kind.Decision, named *ast
 		}
 	}
 	help := "write `" + fixedCall(s, reason) + "`"
-	if !d.HasReason(reason) {
+	if !d.HasReason(reason) && (env == nil || !d.TakesReason(reason)) {
 		if closest, ok := nearest(reason, d.Reasons); ok && reason != "" {
 			help = "write `" + fixedCall(s, closest) + "`"
 		} else {
-			help = fmt.Sprintf("write `%s`; %s declares: %s", fixedCall(s, "<reason>"), d.Name, strings.Join(d.Reasons, ", "))
+			help = fmt.Sprintf("write `%s`; %s", fixedCall(s, "<reason>"), d.Declares())
 		}
 	}
 	c.errorf(s.Positional, help, msg)
@@ -691,7 +703,7 @@ func closestField(d *kind.Decision, name string) (string, bool) {
 func (c *Checker) qualifiedReason(r *ast.SelectorExpr, d *kind.Decision, declares string) {
 	const msg = "a reason is a bare name"
 	name := r.Sel.Name
-	if !d.HasReason(name) {
+	if !d.TakesReason(name) {
 		closest, ok := nearest(name, d.Reasons)
 		if !ok {
 			c.errorf(r, fmt.Sprintf("write `reason: <reason>`; %s", declares), msg)

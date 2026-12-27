@@ -2,7 +2,7 @@
 // test/testdata/gokinds/main.go, which prints what Go's Kind.Schema writes
 // for them.
 
-import { decision, defineKind, enumType, fn, struct, t } from "../../src/index.js";
+import { anyReason, decision, defineKind, enumType, fn, struct, t } from "../../src/index.js";
 
 const Level = enumType("Level", ["low", "high"]);
 const Region = enumType("Region", ["eu", "us"]);
@@ -78,4 +78,18 @@ export const Minimal = defineKind("Minimal", {
   functions: { upper: fn([t.string], t.string, (s) => s.toUpperCase()) },
   decisions: [Ok],
   default: Ok.reason("yes"),
+});
+
+// A routing kind whose decisions take reasons that policies declare.
+// route declares and ranks two reasons of its own, and every reason a
+// policy declares ranks below them. block declares none.
+export const Block = decision("block", [anyReason]);
+export const Route = decision("route", ["pinned", "no_rule_matched", anyReason], { target: t.string.default("default") });
+export const Routing = defineKind("Routing", {
+  version: 1,
+  inputs: { model: t.string, pinned: t.bool },
+  decisions: [Block, Route],
+  reasonPrecedence: [[Route.reason("pinned"), Route.reason("no_rule_matched")]],
+  exclusive: [[Block, Route.reason("pinned")]],
+  default: Route.reason("no_rule_matched"),
 });

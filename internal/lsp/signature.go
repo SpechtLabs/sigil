@@ -87,7 +87,14 @@ func (v *view) decisionSignature(k *kind.Kind, d *kind.Decision, s *site, prefix
 	names := make([]string, 0, 1+len(d.Fields))
 	names = append(names, reasonArg)
 	b.write(d.Name + "(")
-	b.param(reasonArg+": "+strings.Join(d.Reasons, " | "), "The reason, one of the decision's: "+strings.Join(d.Reasons, ", ")+".")
+	doc := "The reason, one of the decision's: " + strings.Join(d.Reasons, ", ") + "."
+	switch {
+	case d.Open && len(d.Reasons) == 0:
+		doc = "The reason: any name that says why this rule exists."
+	case d.Open:
+		doc = "The reason: one of the decision's, " + strings.Join(d.Reasons, ", ") + ", or any name that says why this rule exists."
+	}
+	b.param(reasonArg+": "+d.ReasonList(), doc)
 	for _, f := range d.Fields {
 		b.write(", ")
 		doc := v.kindComment(k.Name, func(decl ast.Decl) *ast.Ident { return decisionField(decl, d.Name, f.Name) })

@@ -68,7 +68,22 @@ var (
 	Reviews   = policy.NewKind[Input]("Reviews", policy.WithVersion(1),
 		policy.WithCollect(DenySoak, ReviewAny, ApproveHF),
 		policy.WithPrecedence(DenySoak, ReviewAny, ApproveHF))
+
+	// A routing kind whose decisions take reasons that policies declare.
+	// route declares and ranks two reasons of its own, and every reason a
+	// policy declares ranks below them. block declares none.
+	Route   = policy.NewDecision[RouteData]("route", "pinned", "no_rule_matched", policy.AnyReason)
+	Block   = policy.NewDecision[policy.None]("block", policy.AnyReason)
+	Routing = policy.NewKind[Input]("Routing", policy.WithVersion(1),
+		policy.WithDecisions(Block, Route),
+		policy.WithReasonPrecedence(Route.Reason("pinned"), Route.Reason("no_rule_matched")),
+		policy.WithDefault(Route.Reason("no_rule_matched")))
 )
+
+// RouteData is the payload of the routing kind's route.
+type RouteData struct {
+	Target string `policy:"target,default=\"default\""`
+}
 
 // The testdata bundles the tables refer to.
 const (
@@ -191,6 +206,14 @@ var goldenCases = map[string]func(t *testing.T, src, dir string) string{
 		{"a deny leaves only itself", with(func(in *Input) { in.Release.Soak = time.Minute })},
 		{"one approval", with(func(in *Input) { in.Service.Tier = "standard"; in.Service.Owners = nil; in.Release.Hotfix = true })},
 	}),
+	"open_reasons": run(Routing, "p", nil, []scenario[Input]{
+		{"a reason the policy declares", with(func(in *Input) { in.Service.Tier = "standard" })},
+		{"a declared reason outranks the policy's own", with(func(in *Input) { in.Service.Tier = "standard"; in.Release.Hotfix = true })},
+		{"two of the policy's own reasons tie", eligible},
+		{"a block with the policy's own reason wins", with(func(in *Input) { in.Environment = "sandbox" })},
+		{"nothing fires and the default's declared reason is returned", with(func(in *Input) { in.Service.Tier = "standard"; in.Service.Owners = nil })},
+	}),
+	"errors_open_reasons": run(Routing, "p", nil, nil),
 	"asserts": run(Deploy, "p", nil, []scenario[Input]{
 		{"every failing input assert is reported and no rule runs", with(func(in *Input) {
 			in.Release.Soak = -time.Hour

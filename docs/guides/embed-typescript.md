@@ -74,7 +74,7 @@ export const AlertRouting = defineKind("AlertRouting", {
 ```
 
 - `enumType`, `struct` and the `t` types build the kind's types, in the order they're written. `t.duration` values are strings in Sigil's syntax, like `"1h30m"`.
-- `decision` declares a decision with every reason a rule may give for it, and its payload. `.default(...)` gives a payload field its default, which the kind's `default` needs.
+- `decision` declares a decision with every reason a rule may give for it, and its payload. [Let policies name the reasons](#let-policies-name-the-reasons) shows a decision that takes other reasons too. `.default(...)` gives a payload field its default, which the kind's `default` needs.
 - `decisions` lists the decisions highest precedence first. `reasonPrecedence` ranks each decision's reasons in the order `decision` declared them.
 - `defineKind` throws a `SigilError` listing every problem when the kind breaks a [validity rule](/reference/kind-files/#validity-rules), so a broken contract fails when the module loads.
 
@@ -525,6 +525,50 @@ FleetWideNoise: canceled
 FleetWideFlood: the Sigil worker didn't answer eval within 600 ms
 CheckoutErrorRate: page checkout-primary
 ```
+
+## Let policies name the reasons
+
+Every decision so far lists its reasons, so a policy that gives another one doesn't compile. That fits a host that acts on the reason. Some hosts only record it. In a model router each rule is its own reason, such as `fill_bedrock_quota`, and the people who write the rules own that vocabulary. Listing every reason in the kind would mean a new kind version for each new rule.
+
+For that case, open the decision's reason list with `anyReason`:
+
+```ts
+import { anyReason, decision, defineKind, t } from "@spechtlabs/sigil";
+
+export const Route = decision("route", ["pinned", "no_rule_matched", anyReason], { target: t.string.default("default") });
+
+export const Routing = defineKind("Routing", {
+  version: 1,
+  inputs: { model: t.string, pinned: t.bool },
+  decisions: [Route],
+  reasonPrecedence: [Route],
+  default: Route.reason("no_rule_matched"),
+});
+```
+
+The kind file writes the open list as `reason: pinned | no_rule_matched | any`. A policy can now give `route` any plain name as its reason, and using a reason is what declares it:
+
+```sigil
+policy routing: Routing@1
+
+when model == "sol" {
+  route(reason: fill_bedrock_quota, target: "bedrock")
+}
+```
+
+The host reads the reason as a string:
+
+```ts
+const res = policy.eval({ model: "sol", pinned: false });
+console.log(Route.match(res)?.target, res.reason); // bedrock fill_bedrock_quota
+```
+
+- `Route.open` is `true`, and `Route.reasons` holds the declared reasons, without `any`.
+- `Route.reason` stays strict. `Route.reason("fill_bedrock_quota")` is a type error and throws, as on a closed decision. Use it for the reasons the kind declares.
+- `Route.openReason("fill_bedrock_quota")` returns a handle for a reason a policy declares, for a test that checks `is(res)`. Nothing checks the name against a list, so a typo compares with no result. It throws on a closed decision, and for a name that isn't a plain identifier.
+- `matchAll` types each entry's `reason` as a string on an open decision. The declared reasons still complete in an editor.
+
+A kind can't reserve or rank a reason it doesn't declare. `default`, `conflict`, `reasonPrecedence` and `exclusive` name only declared reasons, so `defineKind` rejects `default: Route.openReason("fallback")`. A reason a policy declares ranks below every declared reason, and two of them tie. If the host needs to rank a reason, or to act on it, declare it next to `anyReason`.
 
 ## Next steps
 

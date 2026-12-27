@@ -189,6 +189,49 @@ decision review {
             type: (type_identifier)))))))
 
 ================================================================================
+Open reason lists
+================================================================================
+
+kind K version 1
+
+decision block {
+  reason: any
+}
+
+decision route {
+  reason: pinned | no_rule_matched
+    | any
+  target: string = "default"
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (kind_document
+    header: (kind_header
+      name: (identifier)
+      version: (integer))
+    (decision_declaration
+      name: (identifier)
+      body: (decision_body
+        (reason_field
+          name: (identifier)
+          open: (any_reason))))
+    (decision_declaration
+      name: (identifier)
+      body: (decision_body
+        (reason_field
+          name: (identifier)
+          value: (identifier)
+          value: (identifier)
+          open: (any_reason))
+        (payload_field
+          name: (identifier)
+          type: (type_identifier)
+          default: (string
+            (string_content)))))))
+
+================================================================================
 A payload field named like an operator ends the default before it
 ================================================================================
 
