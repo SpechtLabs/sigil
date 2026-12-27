@@ -15,7 +15,10 @@ import (
 )
 
 func FuzzCompileEval(f *testing.F) {
-	for _, src := range []string{"", "policy p: DeployApproval@1", "policy p: DeployApproval@1\nwhen release.hotfix { approve(reason: a) }", "policy p: DeployApproval@1\nassert(\"named\", service.name != \"\")\nreview(reason: a, approvers: service.owners)", "module m: DeployApproval@1\npub let ok = release.hotfix\n---\npolicy p: DeployApproval@1\nuse m.{ok}\nwhen ok { approve(reason: a) }"} {
+	for _, src := range []string{"", "policy p: DeployApproval@1", "policy p: DeployApproval@1\nwhen release.hotfix { approve(reason: a) }", "policy p: DeployApproval@1\nassert(\"named\", service.name != \"\")\nreview(reason: a, approvers: service.owners)", "module m: DeployApproval@1\npub let ok = release.hotfix\n---\npolicy p: DeployApproval@1\nuse m.{ok}\nwhen ok { approve(reason: a) }",
+		"policy p: DeployApproval@1\nmatch environment {\n  \"production\" if release.hotfix => approve(reason: a)\n  like \"prod*\" => review(reason: a, approvers: collect o in service.owners: o)\n  in [\"dev\", \"test\"] => {\n    let fast = true\n    when fast { approve(reason: owned) }\n  }\n  _ => deny(reason: x)\n}",
+		"policy p: DeployApproval@1\nmatch release.hotfix {\n  true => { match environment { not in [\"production\"] => approve(reason: a) } }\n  _ if service.owners[9] == \"x\" => deny(reason: a)\n}",
+		"policy p: DeployApproval@1\nlet r = Release(soak: 1h, hotfix: release.hotfix)\nmatch r.soak {\n  >= 2h => deny(reason: soak_too_short)\n  < 0s => assert(\"non_negative\", false)\n  _ => review(reason: b, approvers: collect a in [Actor(name: environment, teams: [], roles: [], regions: [])]: a.name)\n}"} {
 		f.Add(src, "production", true)
 	}
 	// The golden bundles: most are of policy p, in the kind Deploy is.

@@ -49,7 +49,8 @@ func FuzzParseFile(f *testing.F) {
 }
 
 func FuzzParseExpr(f *testing.F) {
-	for _, src := range []string{"", "1 + 2 - 3", "not false and true", "all x in [1, 2]: x > 0", "filter x in [1, 2]: x > 0", "a?.b[0] ?? 1", `{"a": [1]}["a"]`, `"abc" like "a*"`, "a one in b", "a | b", "a and: b", "(((", "\xff"} {
+	for _, src := range []string{"", "1 + 2 - 3", "not false and true", "all x in [1, 2]: x > 0", "filter x in [1, 2]: x > 0", "a?.b[0] ?? 1", `{"a": [1]}["a"]`, `"abc" like "a*"`, "a one in b", "a | b", "a and: b", "(((", "\xff",
+		"collect x in [1, 2]: x + 1", "x in (collect y in ys: y.name)", `Step(upstream: "b", until: 80).upstream`, "collect u in us: Step(a: u, when: [T(b: {})],)", "x in {Step(a: 1).a: 2}", "Step(a: 1", "Step(a: 1, 2)", "collect in xs: x"} {
 		f.Add(src)
 	}
 	f.Add(strings.Repeat("[", parser.MaxNesting) + strings.Repeat("]", parser.MaxNesting))
@@ -115,7 +116,14 @@ func exprShape(x ast.Expr) []string {
 			value = fmt.Sprint(len(n.Args))
 		case *ast.SelectorExpr:
 			value = fmt.Sprint(n.Optional)
-		case *ast.IndexExpr, *ast.FilterExpr:
+		case *ast.FilterExpr:
+			value = n.Keyword()
+		case *ast.StructLit:
+			value = n.Type.Name
+			for _, f := range n.Fields {
+				value += " " + f.Name.Name
+			}
+		case *ast.IndexExpr:
 		default:
 			value = ast.Sprint(n)
 		}
