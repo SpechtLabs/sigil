@@ -247,6 +247,8 @@ export const KEYWORDS: ReadonlySet<string> = new Set([
   "pub",
   "when",
   "assert",
+  "match",
+  "if",
   "kind",
   "version",
   "type",

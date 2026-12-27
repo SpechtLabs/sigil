@@ -405,6 +405,8 @@ const KEYWORDS: &[&str] = &[
     "pub",
     "when",
     "assert",
+    "match",
+    "if",
     "kind",
     "version",
     "type",
