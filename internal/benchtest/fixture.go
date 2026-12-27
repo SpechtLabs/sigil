@@ -1,7 +1,8 @@
 // Package benchtest supplies the deterministic workloads the engine's
 // benchmarks share: the Bench@1 kind, an input every rule matches, and
 // policies that grow by rule count, with every rule or only one matching,
-// decide in one match, or compose through imports and invocations.
+// decide in one match, or compose through imports and invocations, and a
+// tree of several kinds.
 //
 // `mise run bench -- --baseline <rev>`, which the CI benchmark job runs,
 // copies this package and the current *_bench_test.go files onto the
@@ -140,6 +141,26 @@ func Match(arms, fit int) string {
 	}
 	s.WriteString("}\n")
 	return s.String()
+}
+
+// Tree returns the files of a bundle of several kinds, by path: for each
+// kind named, a directory of `policies` root policies written against it,
+// each with `rules` rules that match [Value], and one module without a
+// kind, which every policy imports. Each kind must declare what Bench@1
+// does, under its own name.
+func Tree(kinds []string, policies, rules int) map[string]string {
+	files := map[string]string{"names.sigil": "module names\npub let team = \"payments\"\n"}
+	for _, k := range kinds {
+		for p := range policies {
+			var s strings.Builder
+			fmt.Fprintf(&s, "policy %s.p%d: %s@1\nuse names.{team}\n", strings.ToLower(k), p, k)
+			for i := range rules {
+				fmt.Fprintf(&s, "when %s and labels[\"team\"] == team { allow(reason: member, ttl: %dm) }\n", Expression, i+1)
+			}
+			files[fmt.Sprintf("%s/p%d.sigil", strings.ToLower(k), p)] = s.String()
+		}
+	}
+	return files
 }
 
 // Composed is a bundle of three documents whose root `main` reads a pub

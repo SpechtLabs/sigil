@@ -180,6 +180,10 @@ func missing(p *project.Project, file string, src []byte) (string, bool) {
 	if err != nil {
 		return "", false
 	}
+	if s.Roots != "" {
+		_, err := p.UnionOf(s.Roots)
+		return s.Target(), err != nil
+	}
 	return s.Policy, p.Group(s.Policy) == nil
 }
 

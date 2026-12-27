@@ -1,0 +1,13 @@
+== compile the roots of Reviews ==
+ok: alpha.reviews, zeta.reviews
+
+== reviews of equal rank come in root order ==
+outcome
+  review   security           approvers: [alpha]
+  review   security           approvers: [zeta]
+
+candidates
+  review   security           policies.sigil:14:3 (alpha.reviews)  approvers: [alpha]
+           true
+  review   security           policies.sigil:6:3 (zeta.reviews)  approvers: [zeta]
+           true

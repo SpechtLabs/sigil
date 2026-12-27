@@ -15,7 +15,7 @@ import (
 )
 
 func FuzzCompileEval(f *testing.F) {
-	for _, src := range []string{"", "policy p: DeployApproval@1", "policy p: DeployApproval@1\nwhen release.hotfix { approve(reason: a) }", "policy p: DeployApproval@1\nassert(\"named\", service.name != \"\")\nreview(reason: a, approvers: service.owners)", "module m: DeployApproval@1\npub let ok = release.hotfix\n---\npolicy p: DeployApproval@1\nuse m.{ok}\nwhen ok { approve(reason: a) }",
+	for _, src := range []string{"", "module names\npub let ok = true\n---\npolicy p: DeployApproval@1\nuse names.{ok}\nwhen ok { approve(reason: a) }\n---\npolicy q: AccessGrant@1\nwhen { }", "policy p: DeployApproval@1", "policy p: DeployApproval@1\nwhen release.hotfix { approve(reason: a) }", "policy p: DeployApproval@1\nassert(\"named\", service.name != \"\")\nreview(reason: a, approvers: service.owners)", "module m: DeployApproval@1\npub let ok = release.hotfix\n---\npolicy p: DeployApproval@1\nuse m.{ok}\nwhen ok { approve(reason: a) }",
 		"policy p: DeployApproval@1\nmatch environment {\n  \"production\" if release.hotfix => approve(reason: a)\n  like \"prod*\" => review(reason: a, approvers: collect o in service.owners: o)\n  in [\"dev\", \"test\"] => {\n    let fast = true\n    when fast { approve(reason: owned) }\n  }\n  _ => deny(reason: x)\n}",
 		"policy p: DeployApproval@1\nmatch release.hotfix {\n  true => { match environment { not in [\"production\"] => approve(reason: a) } }\n  _ if service.owners[9] == \"x\" => deny(reason: a)\n}",
 		"policy p: DeployApproval@1\nlet r = Release(soak: 1h, hotfix: release.hotfix)\nmatch r.soak {\n  >= 2h => deny(reason: soak_too_short)\n  < 0s => assert(\"non_negative\", false)\n  _ => review(reason: b, approvers: collect a in [Actor(name: environment, teams: [], roles: [], regions: [])]: a.name)\n}"} {
@@ -46,7 +46,9 @@ func FuzzCompileEval(f *testing.F) {
 		}
 		formatted, errs := format.Source("", []byte(src))
 		if errs != nil {
-			t.Fatal(errs)
+			// A document p doesn't use may not parse: the compile leaves
+			// it alone, and the formatter needs the whole source.
+			return
 		}
 		other, err := Deploy.Compile(string(formatted), "p")
 		if err != nil {
@@ -57,6 +59,51 @@ func FuzzCompileEval(f *testing.F) {
 		// error categories must retain their meaning.
 		if reflect.TypeOf(err2) != reflect.TypeOf(err3) || !reflect.DeepEqual(outcomes(first), outcomes(got)) {
 			t.Fatal("formatting changed policy behavior")
+		}
+	})
+}
+
+// FuzzLoadRoots loads the roots of two kinds from one bundle. Reading
+// the bundle once or once per kind must give the same result, and every
+// root of a union that loads must load alone.
+func FuzzLoadRoots(f *testing.F) {
+	for _, src := range []string{
+		"",
+		"policy p: DeployApproval@1\nwhen release.hotfix { approve(reason: a) }\n---\npolicy q: DeployApproval@1\nuse p\nwhen release.hotfix { p() }",
+		"module names\npub let team = \"platform\"\n---\npolicy p: DeployApproval@1\nuse names.{team}\nwhen team in actor.teams { approve(reason: a) }\n---\npolicy g: AccessGrant@1\nuse names\nwhen names.team in actor.teams { write(reason: platform_member) }",
+		"policy p: DeployApproval@1\nparam n: int\n---\npolicy g: AccessGrant@1\nwhen { }\n---\npolicy : DeployApproval@1",
+		"module names\nuse m\npub let a = release.soak\n---\nmodule m: DeployApproval@1\n---\npolicy names: AccessGrant@1",
+	} {
+		f.Add(src, true)
+	}
+	f.Fuzz(func(t *testing.T, src string, hotfix bool) {
+		files := policy.MapFS(map[string]string{"fuzz.sigil": src})
+		b, err := policy.ReadBundle(files)
+		if err != nil {
+			t.Fatal(err)
+		}
+		deploy, err := Deploy.LoadRoots(b)
+		direct, derr := Deploy.LoadRoots(files)
+		if errorText(err) != errorText(derr) {
+			t.Fatalf("loading from a Bundle and from its files disagree:\n%v\n%v", err, derr)
+		}
+		_, aerr := Access.LoadRoots(b)
+		if _, again := Access.LoadRoots(b); errorText(aerr) != errorText(again) {
+			t.Fatal("loading a kind twice from one Bundle changed its diagnostics")
+		}
+		if err != nil {
+			return
+		}
+		for _, root := range deploy.Roots() {
+			if _, lerr := Deploy.Load(b, root); lerr != nil {
+				t.Fatalf("the roots load, and %s doesn't load alone: %v", root, lerr)
+			}
+		}
+		in := Input{Release: Release{Hotfix: hotfix}}
+		first, err := deploy.Eval(context.Background(), in)
+		again, err2 := direct.Eval(context.Background(), in)
+		if !reflect.DeepEqual(first, again) || errorText(err) != errorText(err2) {
+			t.Fatal("the roots loaded from a Bundle and from its files evaluate differently")
 		}
 	})
 }

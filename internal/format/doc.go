@@ -109,12 +109,15 @@ func group(n ast.Node) int {
 	return groupAlone
 }
 
-// header prints `policy name: Kind@N` or its module counterpart.
+// header prints `policy name: Kind@N` or its module counterpart, and
+// `module name` for a module without a kind.
 func (p *printer) header(keyword string, name *ast.PolicyName, kind *ast.Ident, pin *ast.IntLit) {
 	if name == nil {
 		return
 	}
 	if kind == nil {
+		p.write(keyword + " " + name.String())
+		p.last = name.End().Line
 		return
 	}
 	p.write(keyword + " " + name.String() + ": " + kind.Name)

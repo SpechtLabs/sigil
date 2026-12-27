@@ -1,0 +1,7 @@
+policy deploy.guardrails: Gate@1
+
+use gateway.names.{min_soak}
+
+when soak < min_soak {
+  deny(reason: soak_too_short)
+}

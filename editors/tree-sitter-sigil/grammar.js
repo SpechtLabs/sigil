@@ -102,7 +102,12 @@ module.exports = grammar({
 
     policy_header: $ => seq('policy', $._header_tail),
 
-    module_header: $ => seq('module', $._header_tail),
+    // A module may leave out its kind: `module gateway.names` holds
+    // constants that documents of every kind import.
+    module_header: $ => seq(
+      'module',
+      choice($._header_tail, field('name', $.policy_name)),
+    ),
 
     _header_tail: $ => seq(
       field('name', $.policy_name),

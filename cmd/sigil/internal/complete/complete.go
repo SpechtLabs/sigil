@@ -16,12 +16,14 @@ import (
 	"github.com/spechtlabs/sigil/internal/payload"
 )
 
-// names collects policy names for a completion: those that start with
+// names collects policy names for a completion, or with kinds the names
+// of the kinds the policies are written against: those that start with
 // prefix, each once.
 type names struct {
 	seen   map[string]bool
 	prefix string
 	out    []cobra.Completion
+	kinds  bool
 }
 
 // SigilFiles completes .sigil files and directories for every argument.
@@ -46,6 +48,13 @@ func SigilFilesUpTo(n int) cobra.CompletionFunc {
 // its own.
 func Policies(cmd *cobra.Command, args []string, toComplete string) ([]cobra.Completion, cobra.ShellCompDirective) {
 	return policies(args, trusted(cmd), toComplete), cobra.ShellCompDirectiveNoFileComp
+}
+
+// Kinds completes a --roots flag with the kinds the policies in the
+// command's paths are written against, by the names in their headers.
+func Kinds(cmd *cobra.Command, args []string, toComplete string) ([]cobra.Completion, cobra.ShellCompDirective) {
+	n := collect(args, trusted(cmd), names{prefix: toComplete, seen: map[string]bool{}, kinds: true})
+	return n.sorted(), cobra.ShellCompDirectiveNoFileComp
 }
 
 // Required completes a --require flag with the names of the policies in
@@ -78,12 +87,19 @@ func Compiled(b *payload.Bundle) cobra.CompletionFunc {
 // stays fast. Anything that can't be read or parsed is left out, since a
 // completion has nowhere to report it.
 func policies(paths, skip []string, prefix string) []cobra.Completion {
+	n := collect(paths, skip, names{prefix: prefix, seen: map[string]bool{}})
+	return n.sorted()
+}
+
+// collect adds what n collects from the files of paths, apart from those
+// under skip, and returns n.
+func collect(paths, skip []string, n names) *names {
 	if len(paths) == 0 {
 		paths = []string{"."}
 	}
 	files, err := project.Expand(paths, project.IsSigil)
 	if err != nil {
-		return nil
+		return &n
 	}
 	skipped := map[string]bool{}
 	if under, err := project.Expand(skip, project.IsSigil); err == nil {
@@ -91,7 +107,6 @@ func policies(paths, skip []string, prefix string) []cobra.Completion {
 			skipped[f] = true
 		}
 	}
-	n := names{prefix: prefix, seen: map[string]bool{}}
 	for _, f := range files {
 		if f == "-" || skipped[f] {
 			continue
@@ -102,7 +117,7 @@ func policies(paths, skip []string, prefix string) []cobra.Completion {
 		}
 		n.add(f, src)
 	}
-	return n.sorted()
+	return &n
 }
 
 // add collects the names of the policies in one file's headers that
@@ -114,7 +129,14 @@ func (n *names) add(file string, src []byte) {
 		if !ok || d.Name == nil {
 			continue
 		}
-		if name := d.Name.String(); strings.HasPrefix(name, n.prefix) && !n.seen[name] {
+		name := d.Name.String()
+		if n.kinds {
+			if d.Kind == nil {
+				continue
+			}
+			name = d.Kind.Name
+		}
+		if strings.HasPrefix(name, n.prefix) && !n.seen[name] {
 			n.seen[name] = true
 			n.out = append(n.out, name)
 		}

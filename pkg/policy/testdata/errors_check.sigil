@@ -1,5 +1,5 @@
-// A typo in the root, a parse error in a second policy and a type error
-// in a third: every document is checked and every problem reported.
+// A typo in one policy, a parse error in a second and a type error in a third:
+// the root, at the end, imports all three, so every problem is reported.
 policy p: DeployApproval@1
 
 when service.teir == "x" {
@@ -21,3 +21,11 @@ policy r: DeployApproval@1
 when 1 {
   deny(reason: a)
 }
+
+---
+
+policy everything: DeployApproval@1
+
+use p
+use q
+use r

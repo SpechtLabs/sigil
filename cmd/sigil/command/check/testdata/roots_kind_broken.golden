@@ -1,0 +1,10 @@
+testdata/roots/access/oncall.sigil:3:18: error: unknown name `role`
+  |
+3 | when "oncall" in role {
+  |                  ^^^^
+  = help: did you mean `roles`?
+
+✗ checked 7 files, 1 error
+--- error ---
+check found 1 error
+advice: each diagnostic above says where the problem is and how to fix it

@@ -107,6 +107,8 @@ cases:
 		{name: "unknown key", src: "policy: p\ncases:\n  - name: a\n    expects: {}\n", err: `line 4: unknown key "expects" in a case`},
 		{name: "unknown top-level key", src: "policy: p\ntests: []\n", err: `line 2: unknown key "tests" in the file`},
 		{name: "no policy", src: "cases: []\n", err: "the test file names no policy"},
+		{name: "the roots of a kind", src: "roots: Access\ncases:\n  - name: first\n    input: {}\n    expect: {decision: deny, reason: no_rule_matched}\n", policy: "roots:Access", lines: []int{3}},
+		{name: "a policy and roots", src: "policy: p\nroots: Access\ncases: []\n", err: "the test file names a policy and the roots of a kind"},
 		{name: "empty file", src: "", err: "not a valid test file"},
 		{name: "not YAML", src: "policy: [\n", err: "not a valid test file"},
 	}
@@ -125,7 +127,7 @@ cases:
 			if err != nil {
 				t.Fatalf("Parse() error = %v", err)
 			}
-			if s.Policy != tt.policy || s.File != "main_test.yaml" {
+			if s.Target() != tt.policy || s.File != "main_test.yaml" {
 				t.Errorf("Parse() = policy %q, file %q", s.Policy, s.File)
 			}
 			for i, c := range s.Cases {

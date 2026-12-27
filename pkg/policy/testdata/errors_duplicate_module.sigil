@@ -12,6 +12,8 @@ let b = false
 
 policy p: DeployApproval@1
 
+use m
+
 when true {
   deny(reason: a)
 }

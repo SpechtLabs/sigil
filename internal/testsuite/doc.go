@@ -19,6 +19,10 @@
 //	    expect:
 //	      asserts: [named_actor]
 //
+// With `roots: DeployApproval` instead of `policy:`, the cases evaluate
+// every root of the kind together, as a host that loads them with
+// LoadRoots does.
+//
 // A case expects one decision and reason, with any payload fields it
 // lists; or, for a `collect all` kind, the whole outcome; or the reasons
 // of the asserts that fail; or, with `error:`, text the message of the

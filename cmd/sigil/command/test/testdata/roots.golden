@@ -1,0 +1,7 @@
+--- PASS: testdata/roots/gate_test.yaml:5: a short soak is denied by one root
+--- PASS: testdata/roots/gate_test.yaml:10: a soaked platform release is approved by another
+ok    testdata/roots/gate_test.yaml  2 cases
+--- PASS: testdata/roots/grant_test.yaml:3: the platform team writes
+ok    testdata/roots/grant_test.yaml  1 case
+✓ 3 cases passed in 2 files
+--- ok ---

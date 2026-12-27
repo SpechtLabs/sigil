@@ -471,16 +471,25 @@ func (v *view) usePathItems(c *cursor) []item {
 }
 
 // importables returns the documents the document at the cursor can
-// import: the policies and modules of its kind but itself, only trusted
+// import: the policies and modules of its kind and the modules without
+// one, or only those for a module without a kind, but itself, only trusted
 // ones for a trusted document, and none that imports it, directly or
 // through others, which would make a cycle.
 func (v *view) importables(c *cursor) []*bundle.Document {
+	if c.header < 0 {
+		return nil
+	}
+	self := v.docStarting(c.toks[c.header].Pos.Offset)
+	kindless := c.module && c.kind == ""
 	g := v.groupOf(c.kind)
-	if g == nil || c.header < 0 {
+	if kindless {
+		g = v.anyGroup()
+	}
+	if g == nil {
 		return nil
 	}
 	selfName := ""
-	if self := v.docStarting(c.toks[c.header].Pos.Offset); self != nil {
+	if self != nil {
 		selfName = self.Name
 	}
 	trusted := false
@@ -491,6 +500,9 @@ func (v *view) importables(c *cursor) []*bundle.Document {
 	for _, d := range g.Bundle.All() {
 		if d.Kind || d.Name == selfName || trusted && !d.Trusted || selfName != "" && imports(g.Bundle, d, selfName) {
 			continue
+		}
+		if kindless && !d.Kindless() {
+			continue // a module without a kind imports only its like
 		}
 		out = append(out, d)
 	}

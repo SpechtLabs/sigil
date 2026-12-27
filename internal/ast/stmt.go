@@ -76,10 +76,11 @@ type PolicyDoc struct {
 	Span
 }
 
-// ModuleDoc is `module name: Kind@N` followed by imports and lets.
+// ModuleDoc is `module name: Kind@N` followed by imports and lets, or
+// `module name` for a module without a kind.
 type ModuleDoc struct {
 	Name *PolicyName
-	Kind *Ident  // the kind named after `:`
+	Kind *Ident  // the kind named after `:`; nil for a module without a kind
 	Pin  *IntLit // the kind version after `@`; nil when the header has none
 	Uses []*UseStmt
 	Lets []*LetStmt

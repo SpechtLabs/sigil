@@ -1,0 +1,36 @@
+module holds.rules [17:1-17:19]
+---
+module same.line [27:1-27:27]
+  let a = 1 [27:18-27:27]
+
+== diagnostics ==
+
+errors_kindless.sigil:3:1: error: expected `:`, found `when`
+  |
+3 | when true {
+  | ^^^^
+  = help: a policy starts with `policy name: Kind@N`
+
+errors_kindless.sigil:9:17: error: expected `:`, found `DeployApproval`
+  |
+9 | module no.colon DeployApproval
+  |                 ^^^^^^^^^^^^^^
+  = help: a module starts with `module name: Kind@N`, or with `module name` when it holds only constants that need no kind
+
+errors_kindless.sigil:13:16: error: expected `:`, found `@`
+   |
+13 | module pin.only@2
+   |                ^
+   = help: a module starts with `module name: Kind@N`, or with `module name` when it holds only constants that need no kind
+
+errors_kindless.sigil:19:1: error: a module can't contain `param`
+   |
+19 | param limit: int = 3
+   | ^^^^^^^^^^^^^^^^^^^^
+   = help: a module holds only imports and lets; rules, params and invocations belong in a policy
+
+errors_kindless.sigil:21:1: error: a module can't contain `when`
+   |
+21 | when true {
+   | ^^^^^^^^^^^
+   = help: a module holds only imports and lets; rules, params and invocations belong in a policy

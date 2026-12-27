@@ -75,24 +75,12 @@ func Run(ctx context.Context, p *workspace.Project, file string, src []byte, inp
 		}
 		return res
 	}
-	res.Policy = s.Policy
-	g := p.Group(s.Policy)
-	if g == nil {
-		// The policy may be missing because its document or kind doesn't
-		// check, which the project's diagnostics then say.
-		errs := p.Errors()
-		if errs == nil {
-			errs = diag.ErrorList{noPolicy(p, s.Policy)}
-		}
+	res.Policy = s.Target()
+	t, errs := targetOf(p, s)
+	if errs != nil {
 		return failSuite(res, p, errs)
 	}
-	// Only the policy, what it uses and the kinds count: an error in a
-	// document it doesn't use doesn't stop its tests.
-	scope := p.ScopeOf([]string{s.Policy})
-	if errs := scope.Keep(p.Errors()); errs != nil {
-		return failSuite(res, p, errs)
-	}
-	b := scope.Bundle(g)
+	g := t.group
 	runner := &testsuite.Runner{Kind: g.Kind.Model, Binding: g.Kind.Binding, FS: inputs}
 	if errs := s.Validate(runner.Kind); len(errs) > 0 {
 		msgs := make([]string, len(errs))
@@ -117,7 +105,7 @@ func Run(ctx context.Context, p *workspace.Project, file string, src []byte, inp
 		res.Error, res.Problems = berr.Display(), []*testsuite.Error{berr}
 		return res
 	}
-	prog, errs := b.Compile(s.Policy, bundle.Options{Binding: base})
+	prog, errs := t.compile(bundle.Options{Binding: base})
 	if errs != nil {
 		return failSuite(res, p, errs)
 	}
@@ -125,7 +113,7 @@ func Run(ctx context.Context, p *workspace.Project, file string, src []byte, inp
 		if filter != nil && !filter.MatchString(c.Name) {
 			continue
 		}
-		res.Cases = append(res.Cases, runCase(ctx, p, b, runner, s, c, prog))
+		res.Cases = append(res.Cases, runCase(ctx, p, t, runner, s, c, prog))
 	}
 	return res
 }
@@ -134,7 +122,7 @@ func Run(ctx context.Context, p *workspace.Project, file string, src []byte, inp
 // file's stubs, or, when the case stubs host functions of its own, the
 // policy compiled again with them: host functions are bound when a
 // policy compiles.
-func runCase(ctx context.Context, p *workspace.Project, b *bundle.Bundle, runner *testsuite.Runner, s *testsuite.Suite, c *testsuite.Case, prog *eval.Policy) CaseResult {
+func runCase(ctx context.Context, p *workspace.Project, t *target, runner *testsuite.Runner, s *testsuite.Suite, c *testsuite.Case, prog *eval.Policy) CaseResult {
 	cr := CaseResult{Name: c.Name, Line: c.Line}
 	if len(c.Stubs) > 0 {
 		// Validate bound the case's stubs already, and a stub only replaces
@@ -146,7 +134,7 @@ func runCase(ctx context.Context, p *workspace.Project, b *bundle.Bundle, runner
 			return caseError(cr, berr)
 		}
 		var errs diag.ErrorList
-		if prog, errs = b.Compile(s.Policy, bundle.Options{Binding: cb}); errs != nil {
+		if prog, errs = t.compile(bundle.Options{Binding: cb}); errs != nil {
 			return caseError(cr, &testsuite.Error{File: s.File, Line: c.Line, Case: c.Name, Msg: "the policy doesn't compile with the case's stubs: " + p.Render(errs)})
 		}
 	}
@@ -159,6 +147,50 @@ func runCase(ctx context.Context, p *workspace.Project, b *bundle.Bundle, runner
 		return caseError(cr, r.Err)
 	}
 	return cr
+}
+
+// target is what a test file's cases evaluate: one policy, or the roots
+// of a kind together.
+type target struct {
+	group   *workspace.Group
+	compile func(bundle.Options) (*eval.Policy, diag.ErrorList)
+}
+
+// targetOf finds what s tests in p, or returns the diagnostics that say
+// why it can't run. Only the policy or the kind's policies, what they
+// use and the kinds count: an error in a document they don't use doesn't
+// stop the tests.
+func targetOf(p *workspace.Project, s *testsuite.Suite) (*target, diag.ErrorList) {
+	if s.Roots != "" {
+		u, err := p.UnionOf(s.Roots)
+		if err != nil {
+			// The kind's policies may be missing because their documents
+			// or the kind don't check.
+			if errs := p.Errors(); errs != nil && p.WrittenAgainst(s.Roots) {
+				return nil, errs
+			}
+			return nil, diag.ErrorList{{Msg: err.Error(), Help: strings.Join(err.Advice(), "; ")}}
+		}
+		if errs := u.Scope.Keep(p.Errors()); errs != nil {
+			return nil, errs
+		}
+		return &target{group: u.Group, compile: u.Compile}, nil
+	}
+	g := p.Group(s.Policy)
+	if g == nil {
+		// The policy may be missing because its document or kind doesn't
+		// check, which the project's diagnostics then say.
+		if errs := p.Errors(); errs != nil {
+			return nil, errs
+		}
+		return nil, diag.ErrorList{noPolicy(p, s.Policy)}
+	}
+	scope := p.ScopeOf([]string{s.Policy})
+	if errs := scope.Keep(p.Errors()); errs != nil {
+		return nil, errs
+	}
+	b := scope.Bundle(g)
+	return &target{group: g, compile: func(o bundle.Options) (*eval.Policy, diag.ErrorList) { return b.Compile(s.Policy, o) }}, nil
 }
 
 // caseError records why a case couldn't run.

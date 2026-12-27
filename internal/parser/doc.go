@@ -90,10 +90,18 @@ func (p *parser) atDocEnd() bool {
 
 // parseHeader parses `name: Kind@N` after a `policy` or `module` keyword.
 // The pin is optional here; the checker reports a missing one, because
-// only it knows the kind's current version to suggest.
+// only it knows the kind's current version to suggest. A module may stop
+// after its name, `module name`, which makes it a module without a kind:
+// the kind and the pin are then nil.
 func (p *parser) parseHeader(kw token.Token) (*ast.PolicyName, *ast.Ident, *ast.IntLit) {
 	shape := fmt.Sprintf("a %s starts with `%s name: Kind@N`", kw.Text, kw.Text)
+	if kw.Kind == token.KwModule {
+		shape += ", or with `module name` when it holds only constants that need no kind"
+	}
 	name := p.parsePolicyName(fmt.Sprintf("a name after `%s`", kw.Text))
+	if kw.Kind == token.KwModule && p.afterKindlessHeader(name) {
+		return name, nil, nil
+	}
 	p.expect(token.Colon, shape)
 	kind := p.expectIdent("the kind's name after `:`", shape)
 	if p.tok.Kind != token.At {
@@ -106,15 +114,35 @@ func (p *parser) parseHeader(kw token.Token) (*ast.PolicyName, *ast.Ident, *ast.
 	return name, kind, p.parsePrimary().(*ast.IntLit)
 }
 
-// headerEnd is where a header ends: after its pin, or its kind name.
-func headerEnd(kind *ast.Ident, pin *ast.IntLit) token.Pos {
+// afterKindlessHeader reports whether the current token, the one after a
+// module's name, shows the header has ended without a kind: the document
+// ends there, or the token starts a statement, on a line of its own or
+// with a keyword only a module's statement starts with. Anything else on
+// the header's line is a header with its `:` missing, which the caller
+// reports.
+func (p *parser) afterKindlessHeader(name *ast.PolicyName) bool {
+	switch p.tok.Kind {
+	case token.Colon, token.At:
+		return false
+	case token.KwUse, token.KwLet, token.KwPub:
+		return true
+	}
+	return p.atDocEnd() || name != nil && p.tok.Pos.Line > name.End().Line
+}
+
+// headerEnd is where a header ends: after its pin, its kind name, or,
+// for a module without a kind, its name.
+func headerEnd(name *ast.PolicyName, kind *ast.Ident, pin *ast.IntLit) token.Pos {
 	if pin != nil {
 		return pin.End()
 	}
-	if kind == nil {
-		return token.Pos{}
+	if kind != nil {
+		return kind.End()
 	}
-	return kind.End()
+	if name != nil {
+		return name.End()
+	}
+	return token.Pos{}
 }
 
 // parsePolicy parses a policy document from its `policy` keyword to the
@@ -124,7 +152,7 @@ func (p *parser) parsePolicy() *ast.PolicyDoc {
 	p.next()
 	doc := &ast.PolicyDoc{}
 	doc.Name, doc.Kind, doc.Pin = p.parseHeader(kw)
-	end := headerEnd(doc.Kind, doc.Pin)
+	end := headerEnd(doc.Name, doc.Kind, doc.Pin)
 
 	for !p.atDocEnd() {
 		p.recover(func() {
@@ -154,7 +182,7 @@ func (p *parser) parseModule() *ast.ModuleDoc {
 	p.next()
 	doc := &ast.ModuleDoc{}
 	doc.Name, doc.Kind, doc.Pin = p.parseHeader(kw)
-	end := headerEnd(doc.Kind, doc.Pin)
+	end := headerEnd(doc.Name, doc.Kind, doc.Pin)
 
 	for !p.atDocEnd() {
 		p.recover(func() {

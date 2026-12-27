@@ -1,0 +1,55 @@
+>// A module without a kind: constants that documents of every kind import.
+#^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ source.sigil comment.line.double-slash.sigil
+>module gateway.names
+#^^^^^^ source.sigil keyword.other.sigil
+#      ^ source.sigil
+#       ^^^^^^^^^^^^^ source.sigil entity.name.namespace.sigil
+>
+>use gateway.limits.{min_soak}
+#^^^ source.sigil keyword.other.sigil
+#   ^ source.sigil
+#    ^^^^^^^^^^^^^^ source.sigil entity.name.namespace.sigil
+#                  ^ source.sigil punctuation.accessor.sigil
+#                   ^ source.sigil punctuation.section.braces.begin.sigil
+#                    ^^^^^^^^ source.sigil
+#                            ^ source.sigil punctuation.section.braces.end.sigil
+>
+>pub let platform_team = "platform"
+#^^^ source.sigil keyword.other.sigil
+#   ^ source.sigil
+#    ^^^ source.sigil keyword.other.sigil
+#       ^ source.sigil
+#        ^^^^^^^^^^^^^ source.sigil variable.other.definition.sigil
+#                     ^ source.sigil
+#                      ^ source.sigil keyword.operator.assignment.sigil
+#                       ^ source.sigil
+#                        ^ source.sigil string.quoted.double.sigil punctuation.definition.string.begin.sigil
+#                         ^^^^^^^^ source.sigil string.quoted.double.sigil
+#                                 ^ source.sigil string.quoted.double.sigil punctuation.definition.string.end.sigil
+>let soak = min_soak
+#^^^ source.sigil keyword.other.sigil
+#   ^ source.sigil
+#    ^^^^ source.sigil variable.other.definition.sigil
+#        ^ source.sigil
+#         ^ source.sigil keyword.operator.assignment.sigil
+#          ^^^^^^^^^^ source.sigil
+>
+>---
+#^^^^ source.sigil punctuation.separator.document.sigil
+>
+>module gateway.limits
+#^^^^^^ source.sigil keyword.other.sigil
+#      ^ source.sigil
+#       ^^^^^^^^^^^^^^ source.sigil entity.name.namespace.sigil
+>
+>pub let min_soak = 24h
+#^^^ source.sigil keyword.other.sigil
+#   ^ source.sigil
+#    ^^^ source.sigil keyword.other.sigil
+#       ^ source.sigil
+#        ^^^^^^^^ source.sigil variable.other.definition.sigil
+#                ^ source.sigil
+#                 ^ source.sigil keyword.operator.assignment.sigil
+#                  ^ source.sigil
+#                   ^^^ source.sigil constant.numeric.duration.sigil
+>

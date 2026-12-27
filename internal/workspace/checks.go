@@ -18,6 +18,7 @@ import (
 type Checks struct {
 	Lints    map[string]lint.Level // the level of each lint named; the others keep their defaults
 	Patterns []string              // --policy: check only the policies they match, and what those use
+	Roots    []string              // --roots: check the policies of these kinds and what those use, and compile each kind's roots as a host's LoadRoots does
 	Require  []Requirement         // the policies each root must invoke
 	// Strict says the run reads every policy the requirements' roots
 	// name, as a run over the whole repository does, so a requirement
@@ -49,13 +50,9 @@ type enforced struct {
 // matches no policy, fails it instead.
 func (p *Project) Diagnose(c Checks) (diag.ErrorList, humane.Error) {
 	p.Check()
-	s := p.ScopeOf(nil)
-	if len(c.Patterns) > 0 {
-		selected, err := Match(p.Policies(), c.Patterns)
-		if err != nil {
-			return nil, err
-		}
-		s = p.ScopeOf(selected)
+	s, unions, err := p.scopeOf(c)
+	if err != nil {
+		return nil, err
 	}
 	errs := s.Keep(p.Errors())
 	if errs != nil {
@@ -68,17 +65,58 @@ func (p *Project) Diagnose(c Checks) (diag.ErrorList, humane.Error) {
 		return nil, err
 	}
 	errs = s.Keep(p.compileAll(s, e))
+	for _, u := range unions {
+		if errs != nil {
+			break // a root doesn't compile alone, which says more than the union would
+		}
+		_, list := u.Compile(bundle.Options{Static: true})
+		errs = s.Keep(list)
+	}
 	required := make([]string, len(c.Require))
 	for i, r := range c.Require {
 		required[i] = r.Policy
 	}
 	var findings diag.ErrorList
-	for _, g := range p.Groups() {
+	linted := map[string]bool{}
+	for _, g := range p.checkable() {
 		for _, f := range lint.Run(g.Bundle, lint.Options{Kind: g.Kind.Model, Levels: c.Lints, Required: required}) {
-			findings = append(findings, f.Error)
+			if !p.repeated(linted, f.Doc, f.Error) {
+				findings = append(findings, f.Error)
+			}
 		}
 	}
 	return append(errs, s.Keep(findings)...), nil
+}
+
+// scopeOf returns the scope of a check: every document, or the policies
+// its patterns match and those of the kinds whose roots it checks, with
+// what they use. It returns the roots of those kinds too.
+func (p *Project) scopeOf(c Checks) (*Scope, []*Union, humane.Error) {
+	if len(c.Patterns) == 0 && len(c.Roots) == 0 {
+		return p.ScopeOf(nil), nil, nil
+	}
+	var selected []string
+	if len(c.Patterns) > 0 {
+		matched, err := Match(p.Policies(), c.Patterns)
+		if err != nil {
+			return nil, nil, err
+		}
+		selected = matched
+	}
+	var unions []*Union
+	for _, name := range c.Roots {
+		u, err := p.UnionOf(name)
+		if err != nil {
+			return nil, nil, err
+		}
+		unions = append(unions, u)
+		for _, policy := range u.Policies {
+			if !slices.Contains(selected, policy) {
+				selected = append(selected, policy)
+			}
+		}
+	}
+	return p.ScopeOf(selected), unions, nil
 }
 
 // compileAll compiles the scope's policies, so errors only a compile

@@ -1,6 +1,7 @@
 package lsp
 
 import (
+	"bytes"
 	"slices"
 
 	"github.com/spechtlabs/sigil/internal/lexer"
@@ -212,6 +213,15 @@ func (c *cursor) findHeader() int {
 	return -1
 }
 
+// pastLine reports whether token i, or the cursor when the tokens end
+// before it, is on a later line than token i-1.
+func (c *cursor) pastLine(i int) bool {
+	if i < len(c.toks) {
+		return c.toks[i].Pos.Line > c.toks[i-1].Pos.Line
+	}
+	return bytes.IndexByte(c.src[c.toks[i-1].End.Offset:c.start], '\n') >= 0
+}
+
 // headerEnd returns the index of the first token after a policy's or
 // module's header, `policy a.b: Kind@N`, or false when the cursor is in
 // the header, which it then classifies.
@@ -221,6 +231,9 @@ func (c *cursor) headerEnd() (int, bool) {
 		i++
 	}
 	if i >= len(c.toks) || c.toks[i].Kind != token.Colon {
+		if c.module && i > c.header+1 && c.pastLine(i) {
+			return i, true // a module without a kind, whose header ends with its line
+		}
 		return 0, false // the name
 	}
 	i++

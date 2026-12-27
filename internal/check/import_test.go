@@ -173,3 +173,104 @@ func TestExported(t *testing.T) {
 		t.Errorf("module Exported = %+v", e)
 	}
 }
+
+const namesModule = `module gateway.names
+pub let tiers = ["gold", "silver"]
+pub let burst = 30 + 30
+let grace = 5m
+pub let window = grace + 1m`
+
+// TestKindless covers a module without a kind: what it may hold, what it
+// may import, and that a document of any kind imports it like a module of
+// its own.
+func TestKindless(t *testing.T) {
+	const foreign = "access.common"
+	tests := []struct {
+		name string
+		src  string
+		errs []string
+		help string
+	}{
+		{name: "constants only", src: "module m\npub let a = 1 + 2\nlet b = [\"x\", \"y\"]\npub let c = \"x\" in b\npub let d = any s in b: s like \"x*\""},
+		{name: "no lets", src: "module m"},
+		{name: "imports a module without a kind", src: "module m\nuse gateway.names.{tiers}\nuse gateway.names\npub let both = \"gold\" in tiers\npub let long = names.window > 1m"},
+		{name: "a policy imports it", src: "policy p: Test@1\nuse gateway.names.{tiers, window}\nwhen service.name in tiers and release.soak < window { deny(reason: a) }"},
+		{name: "a module with a kind imports it", src: "module m: Test@1\nuse gateway.names\npub let known = service.name in names.tiers"},
+		{name: "its private let stays private", src: "policy p: Test@1\nuse gateway.names.{grace}\nwhen true { deny(reason: a) }", errs: []string{"2:20: let `grace` of gateway.names is private"}},
+
+		{name: "reads an input", src: "module m\npub let mine = service.name", errs: []string{"2:16: unknown name `service`"},
+			help: "a module without a kind holds constants: literals, its own lets and the lets of other modules without a kind; inputs, enum values and host functions come from a kind, so name it in the header, `module <name>: Kind@N`"},
+		{name: "reads an enum value", src: "module m\npub let top = critical", errs: []string{"2:15: unknown name `critical`"}},
+		{name: "calls a host function", src: "module m\npub let parts = split(\"a,b\", \",\")", errs: []string{"2:17: unknown function `split`"},
+			help: "a module without a kind holds constants: literals, its own lets and the lets of other modules without a kind; inputs, enum values and host functions come from a kind, so name it in the header, `module <name>: Kind@N`"},
+		{name: "a typo still gets a suggestion", src: "module m\nlet grace = 5m\npub let window = grac + 1m", errs: []string{"3:18: unknown name `grac`"}, help: "did you mean `grace`?"},
+		{name: "reads outcome", src: "module m\npub let denied = deny in outcome", errs: []string{"2:18: unknown name `deny`", "2:26: `outcome` can only be read in an assert condition"}},
+		{name: "imports a module with a kind", src: "module m\nuse deploy.common.{names}\npub let n = names", errs: []string{"2:5: `deploy.common` is written against kind Test, and m has no kind", "3:13: unknown name `names`"},
+			help: "a module without a kind can be imported by every kind, so it imports only modules without a kind; give this module the kind, `module <name>: Kind@N`, or move what it needs to a module without one"},
+		{name: "imports a policy", src: "module m\nuse deploy.guardrails", errs: []string{"2:5: `deploy.guardrails` is written against kind Test, and m has no kind"}},
+		{name: "imports a document of another kind", src: "module m\nuse access.common", errs: []string{"2:5: `access.common` is written against kind AccessGrant, and m has no kind"}},
+		{name: "a policy imports a document of another kind", src: "policy p: Test@1\nuse access.common.{eligible}\nwhen eligible { deny(reason: a) }", errs: []string{"2:5: `access.common` is written against another kind, AccessGrant", "3:6: unknown name `eligible`"},
+			help: "a document imports documents of its own kind and modules without a kind; move what both kinds share to a module without a kind, `module <name>`"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			k := loadKind(t)
+			exports := map[string]*check.Exported{foreign: {Name: foreign, Foreign: "AccessGrant"}}
+			var c *check.Checker
+			for _, src := range []string{commonModule, guardrailsPolicy, namesModule, tt.src} {
+				f, perrs := parser.ParseFile("p.sigil", []byte(src))
+				if perrs != nil {
+					t.Fatalf("parse: %v", perrs)
+				}
+				c = check.New("p.sigil")
+				c.Resolver = func(name string) (*check.Exported, bool) {
+					e, ok := exports[name]
+					return e, ok
+				}
+				switch d := f.Docs[0].(type) {
+				case *ast.PolicyDoc:
+					c.Policy(d, k)
+				case *ast.ModuleDoc:
+					c.Module(d, k)
+				}
+				if src != tt.src {
+					if errs := c.Errors(); errs != nil {
+						t.Fatalf("%s: %v", c.Exported().Name, errs)
+					}
+					exports[c.Exported().Name] = c.Exported()
+				}
+			}
+			errs := c.Errors()
+			got := make([]string, len(errs))
+			for i, e := range errs {
+				got[i] = e.Pos.String() + ": " + e.Msg
+			}
+			if g, w := strings.Join(got, "\n"), strings.Join(tt.errs, "\n"); g != w {
+				t.Errorf("errors:\n%s\nwant:\n%s", g, w)
+			}
+			if tt.help != "" && (len(errs) == 0 || errs[0].Help != tt.help) {
+				var h string
+				if len(errs) > 0 {
+					h = errs[0].Help
+				}
+				t.Errorf("help = %q\nwant   %q", h, tt.help)
+			}
+		})
+	}
+}
+
+// TestKindlessExported checks that a module without a kind says so to its
+// importers, and that one with a kind doesn't.
+func TestKindlessExported(t *testing.T) {
+	c := checkBundle(t, namesModule)
+	e := c.Exported()
+	if !e.Kindless || !e.Module || e.Name != "gateway.names" {
+		t.Errorf("Exported = %+v", e)
+	}
+	if got := strings.Join(e.LetNames(), " "); got != "burst tiers window" {
+		t.Errorf("LetNames = %q", got)
+	}
+	if e := checkBundle(t, commonModule).Exported(); e.Kindless {
+		t.Errorf("a module with a kind exported as one without: %+v", e)
+	}
+}

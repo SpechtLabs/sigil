@@ -196,3 +196,12 @@ module deploy.common: DeployApproval@1
 // <------ keyword.other.sigil
 //     ^^^^^^^^^^^^^ entity.name.namespace.sigil
 //                    ^^^^^^^^^^^^^^ entity.name.type.sigil
+
+---
+
+module gateway.names
+// <------ keyword.other.sigil
+//     ^^^^^^^^^^^^^ entity.name.namespace.sigil
+
+pub let platform_team = "platform"
+// <--- keyword.other.sigil

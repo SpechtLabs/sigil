@@ -73,6 +73,16 @@ func TestRunFailures(t *testing.T) {
 			want: []string{"run/p_test.yaml: policy p doesn't load:"},
 		},
 		{
+			name: "roots that don't load", kind: runKind,
+			fsys: fstest.MapFS{"p.sigil": {Data: []byte("policy p: Run@1\n\nparam who: string\n")}, "p_test.yaml": {Data: []byte("roots: Run\ncases: []\n")}},
+			want: []string{"run/p_test.yaml: the roots of Run don't load:"},
+		},
+		{
+			name: "roots of another kind", kind: runKind,
+			fsys: file("roots: Other\ncases: []\n"),
+			want: []string{"run/p_test.yaml: p_test.yaml: the test file tests the roots of Other, and this kind is Run"},
+		},
+		{
 			name: "cases that fail", kind: runKind,
 			fsys: file("policy: p\ncases:\n  - name: a typo\n    input: {usr: ada}\n    expect: {decision: allow, reason: ok}\n  - name: a wrong reason\n    input: {user: bob}\n    expect: {decision: allow, reason: ok}\n  - name: a stubbed owner\n    input: {user: bob}\n    stubs: {owner: {returns: ada}}\n    expect: {decision: allow, reason: no_rule_matched}\n"),
 			want: []string{

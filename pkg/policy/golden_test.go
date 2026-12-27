@@ -219,7 +219,41 @@ var goldenCases = map[string]func(t *testing.T, src, dir string) string{
 	"params_go_type": run(Deploy, "p", []policy.LoadOption{policy.Params{"min_soak": int32(4)}}, nil),
 	"params_unknown": run(Deploy, "p", []policy.LoadOption{policy.Params{"soak": time.Hour}}, nil),
 	"errors_root":    run(Deploy, "q", nil, []scenario[Input]{}),
-	"errors_module":  run(Deploy, "m", nil, []scenario[Input]{}),
+	// One tree of two kinds and a module without a kind, read once: each
+	// kind compiles its roots alone, so the AccessGrant policy that
+	// doesn't check leaves the DeployApproval roots standing.
+	"many_kinds": func(t *testing.T, _, dir string) string {
+		b, err := policy.ReadBundle(os.DirFS(dir))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out strings.Builder
+		fmt.Fprintf(&out, "== kinds ==\n%s\n\n", strings.Join(b.Kinds(), ", "))
+		out.WriteString(roots(Deploy, nil, []scenario[Input]{
+			{"an eligible deploy", eligible},
+			{"a short soak is denied by another root", with(func(in *Input) { in.Release.Soak = 2 * time.Hour })},
+		})(t, "", dir))
+		out.WriteString("\n" + roots(Access, nil, nil)(t, "", dir))
+		out.WriteString("\n" + run(Access, "access.engineering", nil, []scenario[AccessInput]{
+			{"a platform engineer", AccessInput{Actor: Actor{Teams: []string{"engineering", "platform"}}}},
+		})(t, "", dir))
+		out.WriteString("\n" + run(Access, "payments.production", nil, nil)(t, "", dir))
+		fmt.Fprintf(&out, "\n== check kinds DeployApproval ==\n%v\n", b.CheckKinds(Deploy.Name()))
+		return out.String()
+	},
+	"roots_params": roots(Deploy, nil, nil),
+	"roots_bound": roots(Deploy, []policy.LoadOption{policy.Params{"min_soak": 12 * time.Hour, "team": "payments-sre"}}, []scenario[Input]{
+		{"each root reads the value it declares", with(func(in *Input) { in.Release.Soak = 13 * time.Hour })},
+	}),
+	"roots_require": roots(Deploy, []policy.LoadOption{policy.Require("deploy.guardrails"), policy.Require("deploy.freeze"), policy.Require("deploy.audit")}, nil),
+	"roots_order": roots(Reviews, nil, []scenario[Input]{
+		{"reviews of equal rank come in root order", eligible},
+	}),
+	// A compile reports what's wrong in the documents its root uses, so
+	// the root of these two imports every document.
+	"errors_check":       run(Deploy, "everything", nil, []scenario[Input]{}),
+	"errors_diagnostics": run(Deploy, "everything", nil, []scenario[Input]{}),
+	"errors_module":      run(Deploy, "m", nil, []scenario[Input]{}),
 }
 
 // TestGolden compiles every testdata/*.sigil bundle as its case says,
@@ -305,6 +339,31 @@ func run[In any](k *policy.Kind[In], root string, opts []policy.LoadOption, scen
 			return b.String()
 		}
 		b.WriteString("ok\n")
+		for _, s := range scenarios {
+			fmt.Fprintf(&b, "\n== %s ==\n", s.name)
+			res, err := p.Eval(context.Background(), s.input)
+			b.WriteString(renderResult(res, err))
+		}
+		return b.String()
+	}
+}
+
+// roots returns a golden renderer like [run] for the union of the
+// kind's roots in the bundle.
+func roots[In any](k *policy.Kind[In], opts []policy.LoadOption, scenarios []scenario[In]) func(*testing.T, string, string) string {
+	return func(_ *testing.T, src, dir string) string {
+		var b strings.Builder
+		fmt.Fprintf(&b, "== compile the roots of %s ==\n", k.Name())
+		fsys := policy.MapFS(map[string]string{"policies.sigil": src})
+		if dir != "" {
+			fsys = os.DirFS(dir)
+		}
+		p, err := k.LoadRoots(fsys, opts...)
+		if err != nil {
+			b.WriteString(err.Error() + "\n")
+			return b.String()
+		}
+		fmt.Fprintf(&b, "ok: %s\n", strings.Join(p.Roots(), ", "))
 		for _, s := range scenarios {
 			fmt.Fprintf(&b, "\n== %s ==\n", s.name)
 			res, err := p.Eval(context.Background(), s.input)

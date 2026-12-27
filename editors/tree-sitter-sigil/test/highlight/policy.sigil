@@ -149,3 +149,13 @@ assert("approved", outcome != deny.not_eligible)
 
 module deploy.common: DeployApproval@1
 // <- keyword.import
+
+---
+
+module gateway.names
+// <- keyword.import
+//     ^ module
+//             ^ module
+
+pub let platform_team = "platform"
+// <- keyword.modifier

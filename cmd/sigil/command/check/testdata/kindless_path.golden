@@ -1,0 +1,8 @@
+testdata/roots/names.sigil:2:8 (gateway.names): warning: gateway.names is in testdata/roots/names.sigil, not in a file named after it [path-matches-name]
+  |
+2 | module gateway.names
+  |        ^^^^^^^^^^^^^
+  = help: move it to gateway/names.sigil, or rename it to match its file
+
+! checked 7 files, 1 warning
+--- ok ---

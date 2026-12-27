@@ -57,7 +57,9 @@ func (v *view) targetAt(offset int) *target {
 		}
 		return r.stmts(n.Stmts)
 	case *ast.ModuleDoc:
-		if t := r.header(n.Kind); t != nil {
+		if n.Kind == nil {
+			// A module without a kind has no kind to point at.
+		} else if t := r.header(n.Kind); t != nil {
 			return t
 		}
 		if t := r.uses(n.Uses); t != nil {

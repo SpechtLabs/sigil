@@ -367,13 +367,13 @@ func TestDiagnostics(t *testing.T) {
 	}{
 		{
 			name: "a typo in the second document of a file",
-			src:  "policy p: DeployApproval@1\nwhen true { deny(reason: a) }\n---\npolicy q: DeployApproval@1\nwhen servce.tier == \"x\" { deny(reason: a) }",
+			src:  "policy p: DeployApproval@1\nuse q\nwhen true { deny(reason: a) }\n---\npolicy q: DeployApproval@1\nwhen servce.tier == \"x\" { deny(reason: a) }",
 			root: "p",
 			want: []policy.Diagnostic{{
 				Message:  "unknown name `servce`",
 				Help:     "did you mean `service`?",
-				Position: policy.Position{Document: "q", Line: 5, Column: 6},
-				End:      policy.Position{Line: 5, Column: 12},
+				Position: policy.Position{Document: "q", Line: 6, Column: 6},
+				End:      policy.Position{Line: 6, Column: 12},
 			}},
 		},
 		{

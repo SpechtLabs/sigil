@@ -1,0 +1,14 @@
+# The cases evaluate every root of the kind together, as a host that
+# loads them with LoadRoots does.
+roots: Gate
+cases:
+  - name: a short soak is denied by one root
+    input: {soak: 2h, team: platform}
+    expect:
+      decision: deny
+      reason: soak_too_short
+  - name: a soaked platform release is approved by another
+    input: {soak: 48h, team: platform}
+    expect:
+      decision: approve
+      reason: platform

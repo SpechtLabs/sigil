@@ -19,6 +19,7 @@ type Assert struct {
 	Pos          token.Pos // of the assert statement
 	End          token.Pos
 	ReadsOutcome bool // the condition reads `outcome`, so it's an outcome assert
+	root         int  // which root of a union the assert was reached from, or 0
 }
 
 // Failure is an assert that didn't hold, or whose condition, or an

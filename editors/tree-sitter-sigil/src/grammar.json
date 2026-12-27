@@ -101,8 +101,21 @@
           "value": "module"
         },
         {
-          "type": "SYMBOL",
-          "name": "_header_tail"
+          "type": "CHOICE",
+          "members": [
+            {
+              "type": "SYMBOL",
+              "name": "_header_tail"
+            },
+            {
+              "type": "FIELD",
+              "name": "name",
+              "content": {
+                "type": "SYMBOL",
+                "name": "policy_name"
+              }
+            }
+          ]
         }
       ]
     },

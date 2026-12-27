@@ -1,0 +1,24 @@
+// A module without a kind: constants that documents of every kind import.
+module gateway.names
+
+pub let platform_team = "platform"
+pub let min_soak = 24h
+let hidden = [1, 2, 3]
+
+---
+
+// One that imports another, with a header and nothing else after it.
+module gateway.limits
+use gateway.names.{min_soak}
+use gateway.names as names
+pub let soak = min_soak
+
+---
+
+module gateway.empty
+
+---
+
+module gateway.pinned: DeployApproval@2
+
+pub let frozen = release.frozen

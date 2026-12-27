@@ -98,6 +98,9 @@ func (c *Checker) ident(x *ast.Ident, env *Env, hint types.Type) types.Type {
 	}
 	if !ok {
 		help := "names come from the kind's inputs, host functions, decisions and enum values, and the document's params, lets and imports"
+		if c.kindless != "" {
+			help = kindlessHelp
+		}
 		if closest, ok := env.Closest(x.Name); ok {
 			help = fmt.Sprintf("did you mean `%s`?", closest)
 		}
@@ -1286,6 +1289,9 @@ func (c *Checker) call(x *ast.CallExpr, env *Env) types.Type {
 	switch {
 	case !found:
 		help := "policies can only call the host functions the kind declares"
+		if c.kindless != "" {
+			help = kindlessHelp
+		}
 		if closest, ok := env.Closest(name.Name); ok {
 			help = fmt.Sprintf("did you mean `%s`?", closest)
 		}

@@ -47,7 +47,7 @@
       }
     },
     "document-header": {
-      "comment": "policy deploy.production: DeployApproval@1, and the same for module.",
+      "comment": "policy deploy.production: DeployApproval@1, and the same for module, which may leave out its kind: module gateway.names.",
       "match": "\\b(policy|module)\\s+([A-Za-z_][A-Za-z0-9_]*(?:\\.[A-Za-z_][A-Za-z0-9_]*)*)(?:\\s*(:)\\s*([A-Za-z_][A-Za-z0-9_]*)(?:\\s*(@)\\s*(\\d+))?)?",
       "captures": {
         "1": { "name": "keyword.other.sigil" },

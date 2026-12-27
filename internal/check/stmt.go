@@ -34,7 +34,10 @@ func (c *Checker) Policy(doc *ast.PolicyDoc, k *kind.Kind) {
 	lets := letsOf(doc.Stmts)
 	c.lets(lets, env)
 	c.pubLets(lets)
-	defer func() { c.exported = c.buildExported(doc.Name.String(), false, env, doc.Stmts) }()
+	defer func() {
+		c.exported = c.buildExported(doc.Name.String(), false, env, doc.Stmts)
+		c.exported.Against = k.Name
+	}()
 	for _, s := range doc.Stmts {
 		switch s := s.(type) {
 		case *ast.WhenStmt:
@@ -52,8 +55,20 @@ func (c *Checker) Policy(doc *ast.PolicyDoc, k *kind.Kind) {
 // Module checks a module document against k, as [Checker.Policy] does a
 // policy. A module holds only imports and lets, and [Checker.Exported]
 // afterwards holds its pub lets.
+//
+// A module without a kind, `module name`, is checked against no kind at
+// all, whatever k is: it sees no inputs, enum values, host functions or
+// types, so its lets hold constants, and it imports only other modules
+// without a kind. Every kind's documents can then import it.
 func (c *Checker) Module(doc *ast.ModuleDoc, k *kind.Kind) {
-	if doc == nil || !c.checkKind(doc.Kind, doc.Pin, k) {
+	if doc == nil {
+		return
+	}
+	if doc.Kind == nil && doc.Name != nil {
+		k = &kind.Kind{}
+		c.kindless, c.older = doc.Name.String(), false
+		defer func() { c.kindless = "" }()
+	} else if !c.checkKind(doc.Kind, doc.Pin, k) {
 		return
 	}
 	env := NewEnv(k)
@@ -64,6 +79,10 @@ func (c *Checker) Module(doc *ast.ModuleDoc, k *kind.Kind) {
 	c.lets(doc.Lets, env)
 	c.pubLets(doc.Lets)
 	c.exported = c.buildExported(doc.Name.String(), true, env, nil)
+	c.exported.Kindless = doc.Kind == nil
+	if doc.Kind != nil {
+		c.exported.Against = k.Name
+	}
 }
 
 // checkKind reports a document written for another kind, and a pin the

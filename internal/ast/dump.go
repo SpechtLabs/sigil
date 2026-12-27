@@ -60,7 +60,11 @@ func (d *dumper) doc(doc Doc) {
 		}
 		d.indent--
 	case *ModuleDoc:
-		d.linef("module %s: %s%s %s", doc.Name, doc.Kind.Name, pin(doc.Pin), spanOf(doc))
+		if doc.Kind == nil {
+			d.linef("module %s %s", doc.Name, spanOf(doc))
+		} else {
+			d.linef("module %s: %s%s %s", doc.Name, doc.Kind.Name, pin(doc.Pin), spanOf(doc))
+		}
 		d.indent++
 		for _, u := range doc.Uses {
 			d.use(u)
