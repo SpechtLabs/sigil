@@ -1399,6 +1399,9 @@ func (c *Checker) unknownStruct(x *ast.StructLit, env *Env) {
 		}
 	}
 	help := "the kind declares no struct types"
+	if c.kindless != "" {
+		help = kindlessStructHelp
+	}
 	if len(names) > 0 {
 		help = "the kind declares: " + strings.Join(names, ", ")
 		if closest, ok := nearest(name, names); ok {

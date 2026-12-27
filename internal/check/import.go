@@ -133,6 +133,10 @@ const kindlessUseHelp = "a module without a kind can be imported by every kind, 
 // only a kind could declare.
 const kindlessHelp = "a module without a kind holds constants: literals, its own lets and the lets of other modules without a kind; inputs, enum values and host functions come from a kind, so name it in the header, `module <name>: Kind@N`"
 
+// kindlessStructHelp is the fix for a module without a kind that builds
+// a struct value.
+const kindlessStructHelp = "a struct type comes from a kind, and this module has none; name the kind in the header, `module <name>: Kind@N`"
+
 // resolveUse finds the document a `use` names.
 func (c *Checker) resolveUse(u *ast.UseStmt) (*Exported, bool) {
 	path := u.Path.String()

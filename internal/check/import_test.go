@@ -193,6 +193,7 @@ func TestKindless(t *testing.T) {
 	}{
 		{name: "constants only", src: "module m\npub let a = 1 + 2\nlet b = [\"x\", \"y\"]\npub let c = \"x\" in b\npub let d = any s in b: s like \"x*\""},
 		{name: "no lets", src: "module m"},
+		{name: "collects over a constant list", src: "module m\nlet b = [\"x\", \"y\"]\npub let c = collect s in b: s like \"x*\"\npub let d = collect s in (filter t in b: t != \"y\"): s"},
 		{name: "imports a module without a kind", src: "module m\nuse gateway.names.{tiers}\nuse gateway.names\npub let both = \"gold\" in tiers\npub let long = names.window > 1m"},
 		{name: "a policy imports it", src: "policy p: Test@1\nuse gateway.names.{tiers, window}\nwhen service.name in tiers and release.soak < window { deny(reason: a) }"},
 		{name: "a module with a kind imports it", src: "module m: Test@1\nuse gateway.names\npub let known = service.name in names.tiers"},
@@ -203,6 +204,8 @@ func TestKindless(t *testing.T) {
 		{name: "reads an enum value", src: "module m\npub let top = critical", errs: []string{"2:15: unknown name `critical`"}},
 		{name: "calls a host function", src: "module m\npub let parts = split(\"a,b\", \",\")", errs: []string{"2:17: unknown function `split`"},
 			help: "a module without a kind holds constants: literals, its own lets and the lets of other modules without a kind; inputs, enum values and host functions come from a kind, so name it in the header, `module <name>: Kind@N`"},
+		{name: "builds a struct value", src: "module m\npub let who = collect n in [\"ci\"]: Actor(name: n)", errs: []string{"2:36: unknown struct type `Actor`"},
+			help: "a struct type comes from a kind, and this module has none; name the kind in the header, `module <name>: Kind@N`"},
 		{name: "a typo still gets a suggestion", src: "module m\nlet grace = 5m\npub let window = grac + 1m", errs: []string{"3:18: unknown name `grac`"}, help: "did you mean `grace`?"},
 		{name: "reads outcome", src: "module m\npub let denied = deny in outcome", errs: []string{"2:18: unknown name `deny`", "2:26: `outcome` can only be read in an assert condition"}},
 		{name: "imports a module with a kind", src: "module m\nuse deploy.common.{names}\npub let n = names", errs: []string{"2:5: `deploy.common` is written against kind Test, and m has no kind", "3:13: unknown name `names`"},
