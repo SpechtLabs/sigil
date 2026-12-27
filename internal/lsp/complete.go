@@ -615,7 +615,7 @@ func (v *view) operandItems(c *cursor) []item {
 			out[i].snippet = quantifierSnippet(out[i].label, env)
 			if out[i].label == "collect" {
 				// A collect's body is the value per element, not a condition.
-				out[i].snippet = strings.Replace(out[i].snippet, "${3:true}", "${3:${1:x}}", 1)
+				out[i].snippet = strings.Replace(out[i].snippet, "${3:true}", "${3:x}", 1)
 			}
 		}
 	}

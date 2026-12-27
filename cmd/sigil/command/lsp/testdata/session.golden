@@ -81,7 +81,7 @@
     internal (enum value) Tier -> "internal" at 13:5-13:12
     standard (enum value) Tier -> "standard" at 13:5-13:12
     Tier (enum) enum Tier: critical | standard | internal -> "Tier" at 13:5-13:12
-    collect (keyword) -> "collect ${1:x} in ${2:actor.teams}: ${3:${1:x}}" at 13:5-13:12 (snippet)
+    collect (keyword) -> "collect ${1:x} in ${2:actor.teams}: ${3:x}" at 13:5-13:12 (snippet)
     filter (keyword) -> "filter ${1:x} in ${2:actor.teams}: ${3:true}" at 13:5-13:12 (snippet)
 --> edit payments/production.sigil to construct decisions
 <-- diagnostics for file:///workspace/payments/production.sigil (version 3): 2
@@ -113,7 +113,7 @@
     Tier (enum) enum Tier: critical | standard | internal -> "Tier" at 11:21-11:29
     all (keyword) -> "all ${1:x} in ${2:actor.teams}: ${3:true}" at 11:21-11:29 (snippet)
     any (keyword) -> "any ${1:x} in ${2:actor.teams}: ${3:true}" at 11:21-11:29 (snippet)
-    collect (keyword) -> "collect ${1:x} in ${2:actor.teams}: ${3:${1:x}}" at 11:21-11:29 (snippet)
+    collect (keyword) -> "collect ${1:x} in ${2:actor.teams}: ${3:x}" at 11:21-11:29 (snippet)
     false (keyword) -> "false" at 11:21-11:29
     filter (keyword) -> "filter ${1:x} in ${2:actor.teams}: ${3:true}" at 11:21-11:29 (snippet)
     not (keyword) -> "not" at 11:21-11:29
