@@ -1,0 +1,3 @@
+go test fuzz v1
+string("\"\xef\xa70я˸\xf3\x8b\u0601ŗ\"")
+bool(false)

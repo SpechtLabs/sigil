@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("module A let A=A +B00 let B=C()+C000\npolicy :DeployApproval use A00000000000000")

@@ -1,0 +1,6 @@
+go test fuzz v1
+[]byte("211000")
+string("0")
+int64(50)
+string("0")
+bool(true)

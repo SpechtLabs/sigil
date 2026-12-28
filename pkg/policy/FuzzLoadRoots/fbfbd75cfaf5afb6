@@ -1,0 +1,3 @@
+go test fuzz v1
+string("module A use  when (0{}A()when 0{}A()")
+bool(false)

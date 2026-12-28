@@ -1,0 +1,4 @@
+go test fuzz v1
+string("policy A:A\xf5✈\n\x8f!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!")
+string("0")
+bool(true)

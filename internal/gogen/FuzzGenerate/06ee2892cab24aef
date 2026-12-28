@@ -1,0 +1,6 @@
+go test fuzz v1
+[]byte("\x97\x9aV\xb6\x8fՀI")
+string("b   0 b 0 0 0 B 000 B")
+int64(239)
+string("\x10")
+bool(false)

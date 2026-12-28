@@ -1,0 +1,3 @@
+go test fuzz v1
+string("module A let\xe8\xbd0\xed\x83\xca\n!!0A!!!!!!!!!!!!0A!\xe7\x85\xec\xab0A!!!0A!!!")
+string("0")

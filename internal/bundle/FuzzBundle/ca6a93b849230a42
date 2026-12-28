@@ -1,0 +1,3 @@
+go test fuzz v1
+string("policy X:A0 policy A:B\"\"policy B:C\"\"policy C:A")
+string("0")

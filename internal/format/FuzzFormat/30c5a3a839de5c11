@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("policy A:A match 0{0=>A()\"\"=>A()\"\"=>A()``=>A()in[]=>{}not in 0=>A()_ if 0=>A()0=>A()}when 0{match 0{>0=>A()0=>assert(\"\",0)0=>A()0=>{match 0{(0!0!0!0)}}")

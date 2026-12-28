@@ -1,0 +1,4 @@
+go test fuzz v1
+string("policy p:DeployApproval@1 match environment{like\"p*\"=>deny(reason:a)}")
+string("p\xff\xff\xff\xc8\xc8")
+bool(false)

@@ -1,0 +1,4 @@
+go test fuzz v1
+string("policy A:DeployApproval policy B:DeployApproval policy C:DeployApproval policy X:DeployApproval")
+string("0")
+bool(false)

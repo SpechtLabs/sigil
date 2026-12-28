@@ -1,0 +1,3 @@
+go test fuzz v1
+string("policy A:A when\"\"{\"\"w(A0 000 use 0 !w(A0 000 00A use when\"\"when 000A use when\"\" 000\"\"when 000A use when\"\"when let\"\"w(A0 000 use when\"\"0 use when\"\"when 00A 00A use when\"\"when 000A use when\"\" 000\"\"when 000A use when\"\"when 00A 00A use when\"\" 000\"\"when 00A 00A use when\"\"0 use when\"\"when 00A 00A use when\"\"when 000A use when\"\" 000\"\"when 00A           0A")
+string("0")

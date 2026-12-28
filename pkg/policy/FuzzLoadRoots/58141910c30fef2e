@@ -1,0 +1,3 @@
+go test fuzz v1
+string("module names pub let team=\"\"policy A:DeployApproval@1 use names.{A}policy B:AccessGrant@1 use names when names.team in actor.teams{write(reason:platform_member)}")
+bool(false)

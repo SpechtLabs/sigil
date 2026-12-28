@@ -1,0 +1,3 @@
+go test fuzz v1
+string("module lib pub let banned=0 policy guard:K use lib.{banned}policy A:K use guard use lib.{banned}")
+string("A")

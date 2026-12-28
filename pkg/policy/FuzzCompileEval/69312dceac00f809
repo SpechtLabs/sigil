@@ -1,0 +1,4 @@
+go test fuzz v1
+string("policy p:DeployApproval@1 when false{let A000\n=split(actor.roles[0],\"\")}")
+string("0")
+bool(true)

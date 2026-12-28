@@ -1,0 +1,3 @@
+go test fuzz v1
+string("module A policy A:K policy A:K policy A:K policy A:K policy A:K policy A:K policy A:K")
+string("0")

@@ -1,0 +1,2 @@
+go test fuzz v1
+string("kind A version 0 enum Tier:A decision deny{A:Tier reason:A}default deny(B:0)")

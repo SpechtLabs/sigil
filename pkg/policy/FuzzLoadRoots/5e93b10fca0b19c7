@@ -1,0 +1,3 @@
+go test fuzz v1
+string("\n\n\npolicy A:DeployApproval \n\nwhen A00 in aaA{}\n\npolicy B:AccessGrant\n\nwhen A0000.A in actor{}")
+bool(false)

@@ -1,0 +1,2 @@
+go test fuzz v1
+string("Service(plans:[0],owners:[0])")

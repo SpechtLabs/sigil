@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("policy A:A let A=A(A:\"\")let A=A(A:\"\")let A=A(A:\"\",A:0)in A(A:\"\")00 match A(A:0){(0)if A(A:\"\")=>A()A(A:\"\")=>A()}")

@@ -1,0 +1,3 @@
+go test fuzz v1
+string("module names pub policy A:DeployApproval when A{}policy B:AccessGrant@1 use names when names.A in actor.teams{}")
+bool(true)

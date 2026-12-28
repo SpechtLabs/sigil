@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("module gateway.names\nmodule A\nuse gateway.names.{A}use A0")

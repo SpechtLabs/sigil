@@ -1,0 +1,4 @@
+go test fuzz v1
+string("policy p:DeployApproval@1 match release.hotfix{true=>{}_=>deny(reason:a)}")
+string("0")
+bool(false)

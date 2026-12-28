@@ -1,0 +1,4 @@
+go test fuzz v1
+string("policy p:DeployApproval&review(7+A,C:A,Y:A)review(A+A,Y:A,A:a,A:A)")
+string("c")
+bool(false)

@@ -1,0 +1,4 @@
+go test fuzz v1
+string("policy p:DeployApproval@1 match environment{like\"p*ers\"=>deny(reason:a)}")
+string("p000000")
+bool(true)

@@ -1,0 +1,2 @@
+go test fuzz v1
+string("kind A version 0 decision d{reason:a|any n:A}decision e{reason:any}exclusive d.a,e default d(n:0)")

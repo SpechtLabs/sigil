@@ -1,0 +1,4 @@
+go test fuzz v1
+string("policy p:DeployApproval@1 let r=Release(soak:1d,hotfix:release.hotfix)match r.soak{>0h=>deny(reason:soak_too_short)0s=>assert(\"0\",false)_=>review(reason:a,approvers:collect a in[Actor(name:environment,teams:[],roles:[],regions:[])]:a.name)}")
+string("0")
+bool(true)

@@ -1,0 +1,4 @@
+go test fuzz v1
+string("policy p:DeployApproval@1 match environment{\"\"if release.hotfix=>approve(reason:a)like\"p*\"=>review(reason:a,approvers:collect o in service.owners:o)in[]=>{let fast=true when fast{approve(reason:owned)}}_=>deny(reason:a)}")
+string("p.0\x00\x8000")
+bool(true)

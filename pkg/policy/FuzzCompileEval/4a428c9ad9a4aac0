@@ -1,0 +1,4 @@
+go test fuzz v1
+string("policy p:DeployApproval review(\"\xc90\xbe\xbf00\xb20\")")
+string("0")
+bool(true)

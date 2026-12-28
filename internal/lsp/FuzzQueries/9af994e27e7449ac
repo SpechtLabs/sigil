@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("policy A:DeployApproval assert(\"\",approve.release_manager)approve(reason:release_manager)0")

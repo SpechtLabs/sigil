@@ -1,0 +1,2 @@
+go test fuzz v1
+string("kind z version 1\nenum Tier:standard enum blAn:e\ntype z2lX10Y {}\ntype SerCice{u : Tier}\ntype Actor {Z2b:list<string>\n} \ninput r: Actor input n9A: string\nfn CYiy(string,string)->list<string>\nfn Be(string)->Tier\ndecision deny {\n reason:no_rule_matched}\ndecision review {\n reason:ry|cXxB| Y\n}\ndecision approve {\nreason:erCA91h00 e:duration =01h Br:Tier= standard\n}\ncollect one\nprecedence deny>review>approve\ndefault deny(reason:no_rule_matched) ")

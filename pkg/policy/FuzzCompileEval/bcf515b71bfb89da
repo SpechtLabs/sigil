@@ -1,0 +1,4 @@
+go test fuzz v1
+string("module A module B module A0 module C")
+string("0")
+bool(false)

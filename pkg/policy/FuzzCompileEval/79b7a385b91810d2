@@ -1,0 +1,4 @@
+go test fuzz v1
+string("policy p:DeployApproval when !{when!{}when !{}}when 00A{}")
+string("0")
+bool(false)

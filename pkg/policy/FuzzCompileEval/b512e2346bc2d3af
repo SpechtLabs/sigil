@@ -1,0 +1,4 @@
+go test fuzz v1
+string("policy p:DeployApproval#param Z:X1#let Ya=a*let Y=c let a1=c and a when A and C{}when B and A{B()}when a in A{}")
+string("2")
+bool(true)

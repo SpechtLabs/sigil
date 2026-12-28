@@ -1,0 +1,3 @@
+go test fuzz v1
+string("policy A:Aɀ\xf2!扤\x8c\xa0!!0A!!\xf1\x97!ٕ\x8f\x92\xa0!")
+bool(true)

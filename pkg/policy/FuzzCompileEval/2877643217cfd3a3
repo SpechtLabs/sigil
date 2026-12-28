@@ -1,0 +1,4 @@
+go test fuzz v1
+string("policy A:A\x81\nwhen 0{when \"\"{!when 000A{0!000A00!0A")
+string("0")
+bool(true)

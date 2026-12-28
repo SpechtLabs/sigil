@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("module A0\npolicy:DeployApproval use A000000")

@@ -1,0 +1,4 @@
+go test fuzz v1
+string("kind A version 0 0 0000000A 0000000A0000!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!0A!!!!!!!!!!!!!\xa2\x8e0A\x9e\xa8!\x97\xbf\xc4!!!!!\xf5!\xa6\xd60A!!!!\xf2!!!0\x8c!\xa4\x9d!\x8a\xa7!!!\xc6!\x8f\x800A\xa4\xa6!\xae!\xa0!!\xd6!!!!!!!!!!\xe5!!!!!\xba!\xa3!!\x9b\xdc!\x96\x99!\xd4!0A")
+string("0")
+bool(true)

@@ -1,0 +1,4 @@
+go test fuzz v1
+string("module names let ok=0!0 policy p:DeployApproval use names.{ok}")
+string("0")
+bool(true)

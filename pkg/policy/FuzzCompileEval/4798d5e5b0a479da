@@ -1,0 +1,4 @@
+go test fuzz v1
+string("policy p:DeployApproval param A:A let B=C+C when C and C{when C in C and C{A0()}when C+C and A0{C()when C and C{C()}when C in C{}}when C and C{C()}}")
+string("0")
+bool(true)

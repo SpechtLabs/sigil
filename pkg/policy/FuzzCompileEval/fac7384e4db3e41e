@@ -1,0 +1,4 @@
+go test fuzz v1
+string("policy p:DeployApproval param A0000ver0:A reCA00()")
+string("0")
+bool(false)

@@ -1,0 +1,2 @@
+go test fuzz v1
+string("A(A:standard,A:[standard],A:{},A:{critical:0})")

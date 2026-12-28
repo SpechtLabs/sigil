@@ -1,0 +1,4 @@
+go test fuzz v1
+string("module m:DeployApproval9\xd8\xff\xa7\xd3^\x06W@1 pub let ok=release.hotfix---policy p:DeployApproval@1 use m.{ok}when ok\n\n{approve(reason:e.ha)}")
+string("2")
+bool(false)

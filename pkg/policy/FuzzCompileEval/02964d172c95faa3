@@ -1,0 +1,4 @@
+go test fuzz v1
+string("kind DeployApproval version 0 type A0000000{}input A:A00000000000")
+string("0")
+bool(false)

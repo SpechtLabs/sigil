@@ -1,0 +1,3 @@
+go test fuzz v1
+string("module lib let A0=0 policy A:K use lib.{A}use lib.{A}")
+string("A")

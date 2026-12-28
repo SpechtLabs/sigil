@@ -1,0 +1,4 @@
+go test fuzz v1
+int64(150)
+string("側\xe9\xdc\xf9\x9c\xe1\xf2\xe500")
+bool(true)

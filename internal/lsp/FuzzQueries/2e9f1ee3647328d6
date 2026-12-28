@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("kind Broken version 1 decision A{reason:any}decision B{reason:any}collect all\npolicy A:Broken(A(reason:any)A)when {A000(reason:any)when {A0(reason:any")

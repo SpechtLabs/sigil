@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("policy A:A let A=A(A:\"\",A:0) let A=A(A:A(A:\"\"),A:[],A:A(A:\"\"))let A=collect let A=collect A in 0:A(A:0,A:0)let A=collect let A=collect A A0(filter A i( collect let A=A(A:let A=A(A:\"\",A:0)whe(A0(A:collect match A(A:0){in(collect A in A(A:))A(A:\"\")=>)_=>A(collect")

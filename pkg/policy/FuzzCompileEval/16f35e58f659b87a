@@ -1,0 +1,4 @@
+go test fuzz v1
+string("policy A:A0 whe(A0 and{A(A:)when")
+string("0")
+bool(true)

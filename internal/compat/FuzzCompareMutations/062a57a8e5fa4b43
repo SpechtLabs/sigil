@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("\xbc001\xbc910010<201B0010")

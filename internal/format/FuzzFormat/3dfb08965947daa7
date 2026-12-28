@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("policy A:A\"\"let A=collect let A=collect A in 0:A(A:0)let A=collect let A=collect 0 A(collect let A=A(A:0)A(collect !A000(collect \"\"A(collect")

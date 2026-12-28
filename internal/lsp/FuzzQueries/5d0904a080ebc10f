@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("module :(000 in A0000{00+A00000+A00000 +A00000+A 0!=A  and \"\"in A0000000 00000 and A00000000000")

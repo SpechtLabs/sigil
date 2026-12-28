@@ -1,0 +1,4 @@
+go test fuzz v1
+string("policy p:DeployApproval param a:A let A=a")
+string("0")
+bool(false)

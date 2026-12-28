@@ -1,0 +1,3 @@
+go test fuzz v1
+string("Aaaaa0aaaaa0aaaaaaa0aaaaaaaaaa0a0aaaa0aaaaaaaa0aaa0aaaaaaaaaa0a0a0a0a0a0a0aaaaaa0aa0aaa0a0aaaaaa0aaa0aa0aaaaaaaaa0aaa0aaa0a0aaaaa0aaa0a0a0a0a0aaaaaaaaaaa0a0a0aaa0aaa")
+bool(true)

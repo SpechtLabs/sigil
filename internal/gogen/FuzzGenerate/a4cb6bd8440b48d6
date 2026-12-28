@@ -1,0 +1,6 @@
+go test fuzz v1
+[]byte("07")
+string("0 0 A A_0 A000")
+int64(-92)
+string("")
+bool(false)

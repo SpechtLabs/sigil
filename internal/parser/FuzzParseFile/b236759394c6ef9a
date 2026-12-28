@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("policy A:A let A=collect A in(0):0 match 0{(collect A in 0:\"\")=>A()}")
