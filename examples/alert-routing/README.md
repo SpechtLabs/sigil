@@ -31,16 +31,16 @@ The tasks in [`.mise.toml`](./.mise.toml) run in `examples/alert-routing/` and i
 
 `up` builds the image and runs `docker compose up --build --wait`, which returns once alertrouter and every backend are ready. The image builds `sigil.wasm` and `@spechtlabs/sigil` itself, so the host needs nothing but Docker. alertrouter counts as healthy once every team's policy has loaded and the platform engine pages a canary alert: the distroless image has no shell, so compose runs `node healthcheck.mjs`, which asks the server's own `/readyz`. The stack publishes the same host ports as [deploygate](../deploy-gates/README.md)'s, so run one stack at a time:
 
-| Service | Image | URL | What's there |
-| --- | --- | --- | --- |
-| alertrouter | built from `Dockerfile` | <http://localhost:8080> | The console, the API, `/healthz`, `/readyz` and `/metrics` |
-| Alloy | `grafana/alloy:v1.20.0` | <http://localhost:12345>, OTLP `4317`/`4318` | Scrapes metrics, forwards traces and reads alertrouter's Docker logs |
-| Tempo | `grafana/tempo:3.0.3` | <http://localhost:3200> | Trace API; explore traces through Grafana |
-| Loki | `grafana/loki:3.7.8` | <http://localhost:3100> | Log API; explore routing logs through Grafana |
-| Mimir | `grafana/mimir:3.2.1` | <http://localhost:9009/prometheus> | Prometheus-compatible query API for service and k6 metrics |
-| Pyroscope | `grafana/pyroscope:2.3.1` | <http://localhost:4040> | Node's wall-clock, CPU and heap profiles |
-| Grafana | `grafana/grafana:13.2.2` | <http://localhost:3000/d/alertrouter> | The provisioned dashboard, no login needed |
-| k6 | `grafana/k6:2.3.0` | No listening port | Optional load generator; runs with `mise run loadtest` |
+| Service     | Image                     | URL                                          | What's there                                                         |
+| ----------- | ------------------------- | -------------------------------------------- | -------------------------------------------------------------------- |
+| alertrouter | built from `Dockerfile`   | <http://localhost:8080>                      | The console, the API, `/healthz`, `/readyz` and `/metrics`           |
+| Alloy       | `grafana/alloy:v1.20.0`   | <http://localhost:12345>, OTLP `4317`/`4318` | Scrapes metrics, forwards traces and reads alertrouter's Docker logs |
+| Tempo       | `grafana/tempo:3.0.3`     | <http://localhost:3200>                      | Trace API; explore traces through Grafana                            |
+| Loki        | `grafana/loki:3.7.8`      | <http://localhost:3100>                      | Log API; explore routing logs through Grafana                        |
+| Mimir       | `grafana/mimir:3.2.1`     | <http://localhost:9009/prometheus>           | Prometheus-compatible query API for service and k6 metrics           |
+| Pyroscope   | `grafana/pyroscope:2.3.1` | <http://localhost:4040>                      | Node's wall-clock, CPU and heap profiles                             |
+| Grafana     | `grafana/grafana:13.2.2`  | <http://localhost:3000/d/alertrouter>        | The provisioned dashboard, no login needed                           |
+| k6          | `grafana/k6:2.3.0`        | No listening port                            | Optional load generator; runs with `mise run loadtest`               |
 
 Each backend runs as one process with filesystem storage in named volumes. `mise run open` opens the console, and `mise run down` stops the stack and drops its volumes. The image reports the version `compose`.
 
@@ -121,7 +121,7 @@ The answer is `200 OK`, formatted:
       "policy": "platform.paging",
       "location": "checkout/alerts.sigil:7:1 → platform/paging.sigil:12:3",
       "conditions": ["not pre_production and alert.severity == warning and alert.firing_for >= 10m"],
-      "payload": {"target": "checkout-primary"},
+      "payload": { "target": "checkout-primary" },
       "winner": true
     },
     {
@@ -129,7 +129,7 @@ The answer is `200 OK`, formatted:
       "reason": "routine",
       "policy": "platform.routing",
       "location": "checkout/alerts.sigil:9:1 → platform/routing.sigil:8:3",
-      "payload": {"channel": "#checkout-alerts"},
+      "payload": { "channel": "#checkout-alerts" },
       "winner": false
     }
   ]
@@ -138,15 +138,15 @@ The answer is `200 OK`, formatted:
 
 A warning that has fired for 12 minutes pages, because checkout lowered the platform's 30-minute threshold to 10. The location is the call chain: the page rule lives in `platform.paging` and runs because line 7 of the checkout policy invokes it. The notification fired too, but `page` outranks `notify`. `target` is set for a page and `channel` for a notification; any decision is a `200`, a drop included. Everything else:
 
-| Status | Meaning |
-| --- | --- |
-| `400 Bad Request` | The body isn't valid JSON, has an unknown field, or has a `firing_for` that doesn't parse |
-| `404 Not Found` | The team isn't in the team directory; the advice lists the teams that are |
-| `413 Content Too Large` | The body is over 4 MiB |
-| `422 Unprocessable Entity` | The alert can't be evaluated: an empty name, a severity the kind doesn't declare, a negative `firing_for`, or a failed input assert |
-| `500 Internal Server Error` | The policy failed on a valid alert: a conflict, a failed outcome assert or a runtime error. Or it decided something other than the page the platform owes, a guardrail violation. The body holds the platform's page or the fallback, with `error` and `conflict` or `asserts` |
-| `503 Service Unavailable` | The evaluation ran past `ALERTROUTER_EVALUATION_TIMEOUT`, 50 ms by default, and the body holds the platform's page or the fallback. Also the answer when the platform engine is being replaced (the alert still goes out, with the team's decision), and, with only an `error`, before the first bundle has loaded and during shutdown |
-| `499` | The client closed the request during the evaluation. Nothing is dispatched, and nothing counts as a failure |
+| Status                      | Meaning                                                                                                                                                                                                                                                                                                                                |
+| --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `400 Bad Request`           | The body isn't valid JSON, has an unknown field, or has a `firing_for` that doesn't parse                                                                                                                                                                                                                                              |
+| `404 Not Found`             | The team isn't in the team directory; the advice lists the teams that are                                                                                                                                                                                                                                                              |
+| `413 Content Too Large`     | The body is over 4 MiB                                                                                                                                                                                                                                                                                                                 |
+| `422 Unprocessable Entity`  | The alert can't be evaluated: an empty name, a severity the kind doesn't declare, a negative `firing_for`, or a failed input assert                                                                                                                                                                                                    |
+| `500 Internal Server Error` | The policy failed on a valid alert: a conflict, a failed outcome assert or a runtime error. Or it decided something other than the page the platform owes, a guardrail violation. The body holds the platform's page or the fallback, with `error` and `conflict` or `asserts`                                                         |
+| `503 Service Unavailable`   | The evaluation ran past `ALERTROUTER_EVALUATION_TIMEOUT`, 50 ms by default, and the body holds the platform's page or the fallback. Also the answer when the platform engine is being replaced (the alert still goes out, with the team's decision), and, with only an `error`, before the first bundle has loaded and during shutdown |
+| `499`                       | The client closed the request during the evaluation. Nothing is dispatched, and nothing counts as a failure                                                                                                                                                                                                                            |
 
 The status says whose fault a failure is: a conflict is alertrouter's policy failing, so it's a `500` and burns the error budget, and a timeout is a `503`. [Tell the failures apart](../../docs/guides/handle-errors.md#tell-the-failures-apart) explains the classification.
 
@@ -184,7 +184,17 @@ Excerpt from the `200 OK`, a routed, an unowned, an invalid and a resolved alert
       "decision": "notify",
       "reason": "routine",
       "channel": "#payments-ledger",
-      "trace": [{"decision": "notify", "reason": "routine", "policy": "payments.alerts", "location": "payments/alerts.sigil:12:3", "conditions": ["not pre_production and alert.severity == info and alert.labels[\"component\"] == \"ledger\""], "payload": {"channel": "#payments-ledger"}, "winner": true}]
+      "trace": [
+        {
+          "decision": "notify",
+          "reason": "routine",
+          "policy": "payments.alerts",
+          "location": "payments/alerts.sigil:12:3",
+          "conditions": ["not pre_production and alert.severity == info and alert.labels[\"component\"] == \"ledger\""],
+          "payload": { "channel": "#payments-ledger" },
+          "winner": true
+        }
+      ]
     },
     {
       "fingerprint": "9e4c1f73a0b85d2e",
@@ -207,7 +217,7 @@ Excerpt from the `200 OK`, a routed, an unowned, an invalid and a resolved alert
       "channel": "#alerts",
       "trace": []
     },
-    {"fingerprint": "07c9e4b2d5f31a68", "alertname": "PaymentsLatencyHigh", "status": "resolved"}
+    { "fingerprint": "07c9e4b2d5f31a68", "alertname": "PaymentsLatencyHigh", "status": "resolved" }
   ]
 }
 ```
@@ -352,13 +362,13 @@ The k6 suite in [`test/load/`](./test/load) sends alerts whose right answer it k
 
 `TEST_MODE` picks the shape; every mode except smoke runs single-alert routes and webhook batches side by side, splitting `RATE` by `WEBHOOK_SHARE`, plus the reload scenario:
 
-| Mode | Shape | Length |
-| --- | --- | --- |
-| `smoke` | Every case in `requests/cases.json` once, five generated routes, five generated webhooks and one reload, on one VU | Under a minute |
-| `load` | Constant arrival at `RATE` | `DURATION`, default `2m` |
-| `stress` | A minute at `RATE`, a ramp to 2× and on to 5× over a minute each, a minute at 5×, and a ramp back to `RATE` | 5 minutes |
-| `spike` | A minute at `RATE`, a 10-second jump to 10×, a minute there, 10 seconds back, two minutes at `RATE` to show it recovers | 4 minutes 20 seconds |
-| `soak` | Constant arrival at `RATE`, for leaks and slow drift | `DURATION`, default `1h` |
+| Mode         | Shape                                                                                                                                                | Length                          |
+| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------- |
+| `smoke`      | Every case in `requests/cases.json` once, five generated routes, five generated webhooks and one reload, on one VU                                   | Under a minute                  |
+| `load`       | Constant arrival at `RATE`                                                                                                                           | `DURATION`, default `2m`        |
+| `stress`     | A minute at `RATE`, a ramp to 2× and on to 5× over a minute each, a minute at 5×, and a ramp back to `RATE`                                          | 5 minutes                       |
+| `spike`      | A minute at `RATE`, a 10-second jump to 10×, a minute there, 10 seconds back, two minutes at `RATE` to show it recovers                              | 4 minutes 20 seconds            |
+| `soak`       | Constant arrival at `RATE`, for leaks and slow drift                                                                                                 | `DURATION`, default `1h`        |
 | `breakpoint` | A ramp from `RATE` to `BREAKPOINT_MAX_RATE`; from 30 seconds in, the first failing threshold aborts the run, and the rate it reached is the capacity | Up to `DURATION`, default `10m` |
 
 Each mode has a task, which starts the stack first:
@@ -375,21 +385,21 @@ mise run loadtest-breakpoint
 
 The stress, spike and breakpoint tasks raise `VUS`/`MAX_VUS` to `50`/`400`, `50`/`600` and `100`/`1000`. To load a stack that's already running without rebuilding it, add `--skip-deps`: `mise run --skip-deps loadtest`.
 
-| Setting | Default | Meaning |
-| --- | --- | --- |
-| `RATE` | `100` | Requests per second the routing scenarios start at |
-| `DURATION` | `2m`, `1h` for soak, `10m` for breakpoint | How long load and soak hold `RATE`, and how long breakpoint climbs |
-| `BREAKPOINT_MAX_RATE` | 50 × `RATE` | Where breakpoint ends if nothing gives first |
-| `WEBHOOK_SHARE` | `0.3` | Fraction of requests that are webhook batches; the rest route one alert |
-| `MAX_BATCH` | `100` | Largest webhook batch; each has 1 to `MAX_BATCH` alerts |
-| `RELOADS_PER_MINUTE` / `RELOAD_CONCURRENCY` | `6` / `2` | Reload rounds per minute, and reloads sent at once in each |
-| `BAD_BUNDLE_EVERY` | `15`, `0` in smoke | Seconds between breaking the mounted bundle and repairing it; `0` turns it off |
-| `VUS` / `MAX_VUS` | `20` / `100` | Preallocated and maximum virtual users per routing scenario |
-| `P95_MS` / `P99_MS` | `250` / `500` | Latency budget of a single-alert route, in milliseconds |
-| `WEBHOOK_P95_MS` / `WEBHOOK_P99_MS` | `1000` / `2000` | Latency budget of a webhook batch |
-| `DISPATCH_FAILURES` | `0` | `1` accepts `dispatch_failed` and the webhook's `503`, for a notifier that fails on purpose; the one alertrouter ships never does |
-| `SEED` | random | Seeds the alert generator; set it to replay a failing run |
-| `RUN_ID` | mode and UTC time | Report filename and Mimir `testid` label |
+| Setting                                     | Default                                   | Meaning                                                                                                                           |
+| ------------------------------------------- | ----------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `RATE`                                      | `100`                                     | Requests per second the routing scenarios start at                                                                                |
+| `DURATION`                                  | `2m`, `1h` for soak, `10m` for breakpoint | How long load and soak hold `RATE`, and how long breakpoint climbs                                                                |
+| `BREAKPOINT_MAX_RATE`                       | 50 × `RATE`                               | Where breakpoint ends if nothing gives first                                                                                      |
+| `WEBHOOK_SHARE`                             | `0.3`                                     | Fraction of requests that are webhook batches; the rest route one alert                                                           |
+| `MAX_BATCH`                                 | `100`                                     | Largest webhook batch; each has 1 to `MAX_BATCH` alerts                                                                           |
+| `RELOADS_PER_MINUTE` / `RELOAD_CONCURRENCY` | `6` / `2`                                 | Reload rounds per minute, and reloads sent at once in each                                                                        |
+| `BAD_BUNDLE_EVERY`                          | `15`, `0` in smoke                        | Seconds between breaking the mounted bundle and repairing it; `0` turns it off                                                    |
+| `VUS` / `MAX_VUS`                           | `20` / `100`                              | Preallocated and maximum virtual users per routing scenario                                                                       |
+| `P95_MS` / `P99_MS`                         | `250` / `500`                             | Latency budget of a single-alert route, in milliseconds                                                                           |
+| `WEBHOOK_P95_MS` / `WEBHOOK_P99_MS`         | `1000` / `2000`                           | Latency budget of a webhook batch                                                                                                 |
+| `DISPATCH_FAILURES`                         | `0`                                       | `1` accepts `dispatch_failed` and the webhook's `503`, for a notifier that fails on purpose; the one alertrouter ships never does |
+| `SEED`                                      | random                                    | Seeds the alert generator; set it to replay a failing run                                                                         |
+| `RUN_ID`                                    | mode and UTC time                         | Report filename and Mimir `testid` label                                                                                          |
 
 Outside smoke, [`run.sh`](./test/load/run.sh) alternates the served bundle between good and broken: every `BAD_BUNDLE_EVERY` seconds it writes `policies/teams/loadtest-broken.sigil`, a document that doesn't parse, into the mounted directory, and as long again later removes it. alertrouter has to reject each broken bundle and keep routing with the last good one, and the run fails unless it saw both accepted and rejected reloads. The file is removed however the run ends; don't edit `policies/teams` during a run.
 
@@ -450,31 +460,31 @@ The console has a Playwright smoke test in `test/ui`: it sends an alert from the
 
 ## Layout
 
-| Path | What it holds |
-| --- | --- |
-| `src/instrumentation.ts` | Next's startup hook, which boots the service once per server process |
-| `src/server/` | `boot.ts` (environment, telemetry, signals), `service.ts` (the composition root), the registry and the route adapter |
-| `src/app/` | The console's pages and the App Router route files for the API, health and metrics |
-| `src/components/` | The console's components; `ui/` holds the vendored shadcn/ui primitives |
-| `src/lib/routing/` | The `AlertRouting` kind |
-| `src/lib/teams/` | The team directory and its default, `teams.yaml` |
-| `src/lib/alertmanager/` | The webhook payload and its conversion to the kind's alert |
-| `src/lib/config/` | `ALERTROUTER_*` settings, their defaults and their checks |
-| `src/lib/engine/` | The platform engine and the evaluation pool of worker threads |
-| `src/lib/store/` | The compiled team policies, with `platform.paging` required, and hot reload |
-| `src/lib/http/` | The handlers, the routing path, error rendering and the JSON wire types |
-| `src/lib/dispatch/` | The notifier, the deduplicating dispatcher and the console's history |
-| `src/lib/telemetry/` | Tracing, logging, metrics and profiles |
-| `src/lib/ui/` | The console's client logic: the form, the preview and the history views |
-| `src/lib/embedded.ts` | Generated: the platform documents, default team bundle and team directory |
-| `policies/` | The exported kind file, the platform's documents and each team's policy and tests; see [`policies/README.md`](./policies/README.md) |
-| `requests/` | Sample route requests and webhooks, with their expected outcomes in `cases.json` |
-| `scripts/` | `export-kind`, `embed`, `demo`, `copy-wasm` and `vendor-sigil` (postinstall) |
-| `bin/` | The container's entry point and health check, plain Node scripts |
-| `test/integration/`, `test/e2e/`, `test/policies/`, `test/ui/` | The suites above; `test/fixture/` holds what they share |
-| `test/load/` | The k6 suite and its runner |
-| `deploy/` | Configuration for the compose services and the Grafana dashboard |
-| `Dockerfile`, `docker-compose.yaml` | The image and the stack |
+| Path                                                           | What it holds                                                                                                                       |
+| -------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `src/instrumentation.ts`                                       | Next's startup hook, which boots the service once per server process                                                                |
+| `src/server/`                                                  | `boot.ts` (environment, telemetry, signals), `service.ts` (the composition root), the registry and the route adapter                |
+| `src/app/`                                                     | The console's pages and the App Router route files for the API, health and metrics                                                  |
+| `src/components/`                                              | The console's components; `ui/` holds the vendored shadcn/ui primitives                                                             |
+| `src/lib/routing/`                                             | The `AlertRouting` kind                                                                                                             |
+| `src/lib/teams/`                                               | The team directory and its default, `teams.yaml`                                                                                    |
+| `src/lib/alertmanager/`                                        | The webhook payload and its conversion to the kind's alert                                                                          |
+| `src/lib/config/`                                              | `ALERTROUTER_*` settings, their defaults and their checks                                                                           |
+| `src/lib/engine/`                                              | The platform engine and the evaluation pool of worker threads                                                                       |
+| `src/lib/store/`                                               | The compiled team policies, with `platform.paging` required, and hot reload                                                         |
+| `src/lib/http/`                                                | The handlers, the routing path, error rendering and the JSON wire types                                                             |
+| `src/lib/dispatch/`                                            | The notifier, the deduplicating dispatcher and the console's history                                                                |
+| `src/lib/telemetry/`                                           | Tracing, logging, metrics and profiles                                                                                              |
+| `src/lib/ui/`                                                  | The console's client logic: the form, the preview and the history views                                                             |
+| `src/lib/embedded.ts`                                          | Generated: the platform documents, default team bundle and team directory                                                           |
+| `policies/`                                                    | The exported kind file, the platform's documents and each team's policy and tests; see [`policies/README.md`](./policies/README.md) |
+| `requests/`                                                    | Sample route requests and webhooks, with their expected outcomes in `cases.json`                                                    |
+| `scripts/`                                                     | `export-kind`, `embed`, `demo`, `copy-wasm` and `vendor-sigil` (postinstall)                                                        |
+| `bin/`                                                         | The container's entry point and health check, plain Node scripts                                                                    |
+| `test/integration/`, `test/e2e/`, `test/policies/`, `test/ui/` | The suites above; `test/fixture/` holds what they share                                                                             |
+| `test/load/`                                                   | The k6 suite and its runner                                                                                                         |
+| `deploy/`                                                      | Configuration for the compose services and the Grafana dashboard                                                                    |
+| `Dockerfile`, `docker-compose.yaml`                            | The image and the stack                                                                                                             |
 
 ## How it is wired
 
@@ -490,53 +500,53 @@ Nothing is created when a module is imported. Next calls `register()` in `src/in
 
 **http and dispatch.** Both alert endpoints go through one path in `route.ts`: look up the team, evaluate `<team>.alerts` in the pool under its deadline and `platform.paging` in the platform engine, let the platform's page win, fall back to the kind's default when neither decided, dispatch, count, log and trace. The dispatcher delivers through a `Notifier`; the example's `LogNotifier` writes one `notification dispatched` line per alert, drops included, where a real deployment would call PagerDuty or Slack. Errors without a decision render as `{"error": {"message": ..., "advice": [...], "cause": {...}}}`.
 
-| Route | Does |
-| --- | --- |
-| `POST /api/v1/alerts` | Routes every firing alert of an Alertmanager webhook |
-| `POST /api/v1/teams/{team}/route` | Routes one alert with that team's policy |
-| `GET /api/v1/teams` | The team directory |
-| `GET /api/v1/policies` | The loaded bundle: kind, version, source, fingerprint, `loaded_at` and one root per team |
-| `POST /api/v1/policies/reload` | Reloads now; `500` with the diagnostics when the bundle doesn't compile |
-| `GET /api/v1/policies/files` | What the server compiled, for the browser preview, with the last reload error |
-| `GET /api/v1/policies/{team}/explain` | The team's policy flattened into its rules |
-| `GET /api/v1/history`, `GET /api/v1/events` | The console's history, and its live stream over Server-Sent Events, at most `ALERTROUTER_MAX_EVENT_STREAMS` at once |
-| `GET /healthz`, `GET /readyz` | `200` once the process serves; `200` once the bundle is loaded and the platform engine pages its canary, `503` before, while the engine is replaced, and during shutdown |
-| `GET /metrics` | Prometheus text format, with Node's process metrics |
+| Route                                       | Does                                                                                                                                                                     |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `POST /api/v1/alerts`                       | Routes every firing alert of an Alertmanager webhook                                                                                                                     |
+| `POST /api/v1/teams/{team}/route`           | Routes one alert with that team's policy                                                                                                                                 |
+| `GET /api/v1/teams`                         | The team directory                                                                                                                                                       |
+| `GET /api/v1/policies`                      | The loaded bundle: kind, version, source, fingerprint, `loaded_at` and one root per team                                                                                 |
+| `POST /api/v1/policies/reload`              | Reloads now; `500` with the diagnostics when the bundle doesn't compile                                                                                                  |
+| `GET /api/v1/policies/files`                | What the server compiled, for the browser preview, with the last reload error                                                                                            |
+| `GET /api/v1/policies/{team}/explain`       | The team's policy flattened into its rules                                                                                                                               |
+| `GET /api/v1/history`, `GET /api/v1/events` | The console's history, and its live stream over Server-Sent Events, at most `ALERTROUTER_MAX_EVENT_STREAMS` at once                                                      |
+| `GET /healthz`, `GET /readyz`               | `200` once the process serves; `200` once the bundle is loaded and the platform engine pages its canary, `503` before, while the engine is replaced, and during shutdown |
+| `GET /metrics`                              | Prometheus text format, with Node's process metrics                                                                                                                      |
 
 **telemetry** sets up the OpenTelemetry tracer from the standard `OTEL_*` variables (spans are exported only when `OTEL_EXPORTER_OTLP_ENDPOINT` is set), pino with the trace and span IDs on each line, `prom-client` on a registry the service owns, and Pyroscope when `PYROSCOPE_SERVER_ADDRESS` is set. The metric names, labels and buckets are the Go service's, listed in [`src/lib/telemetry/types.ts`](./src/lib/telemetry/types.ts), plus these:
 
-| Metric | Type | Labels |
-| --- | --- | --- |
-| `alertrouter_guardrail_violations_total` | counter | `team` |
-| `alertrouter_notification_errors_total` | counter | `decision` |
-| `alertrouter_notifications_deduplicated_total` | counter | `decision` |
-| `alertrouter_notifications_dedup_evicted_total` | counter | none |
-| `alertrouter_alerts_truncated_total` | counter | `by`: `alertrouter` or `alertmanager` |
-| `alertrouter_engine_restarts_total` | counter | `engine`: `platform` or `worker` |
-| `alertrouter_engine_up` | gauge | `engine`: `platform` |
-| `alertrouter_event_streams_closed_total` | counter | `reason`: `slow` or `limit` |
+| Metric                                          | Type    | Labels                                |
+| ----------------------------------------------- | ------- | ------------------------------------- |
+| `alertrouter_guardrail_violations_total`        | counter | `team`                                |
+| `alertrouter_notification_errors_total`         | counter | `decision`                            |
+| `alertrouter_notifications_deduplicated_total`  | counter | `decision`                            |
+| `alertrouter_notifications_dedup_evicted_total` | counter | none                                  |
+| `alertrouter_alerts_truncated_total`            | counter | `by`: `alertrouter` or `alertmanager` |
+| `alertrouter_engine_restarts_total`             | counter | `engine`: `platform` or `worker`      |
+| `alertrouter_engine_up`                         | gauge   | `engine`: `platform`                  |
+| `alertrouter_event_streams_closed_total`        | counter | `reason`: `slow` or `limit`           |
 
- Every label is bounded: `team` is `-` for an unowned alert, `route` is the route template, and `destination` is `other` unless the team directory or the kind names it.
+Every label is bounded: `team` is `-` for an unowned alert, `route` is the route template, and `destination` is `other` unless the team directory or the kind names it.
 
 **config.** Every setting is an environment variable, checked at startup with advice on what to set. Durations use Go's syntax (`30s`, `1m30s`):
 
-| Variable | Default | Meaning |
-| --- | --- | --- |
-| `ALERTROUTER_ADDR` | `:8080` | Listen address of the container's one port; `next dev` takes `--port` instead |
-| `ALERTROUTER_POLICIES` | empty | Team policies directory; empty serves the bundle compiled into the app |
-| `ALERTROUTER_TEAMS_FILE` | empty | Team directory; empty serves the one compiled into the app. Every team needs a `<team>.alerts` policy |
-| `ALERTROUTER_RELOAD_INTERVAL` | `30s` | How often the policies directory is polled; `0` turns polling off |
-| `ALERTROUTER_SHUTDOWN_TIMEOUT` | `15s` | How long a graceful shutdown waits for requests in flight |
-| `ALERTROUTER_EVALUATION_TIMEOUT` | `50ms` | How long one alert's evaluation may take; past it the alert takes the platform's page or the fallback. The Go service's default was `1s`; the policies take microseconds, and a slow one holds a worker |
-| `ALERTROUTER_WORKERS` | 2 to 4, by CPUs | Worker threads that evaluate team policies; one team gets at most half |
-| `ALERTROUTER_BATCH_TIMEOUT` | `10s` | How long the answer to a webhook may take, from its arrival; evaluations must start in the first half |
-| `ALERTROUTER_DEDUP_TTL` | `5m` | How long a delivery is remembered; `0` turns deduplication off |
-| `ALERTROUTER_DEDUP_MAX_ENTRIES` | `100000` | Deliveries deduplication remembers at most, oldest forgotten first |
-| `ALERTROUTER_DISPATCH_CONCURRENCY` | `16` | Deliveries in flight at once |
-| `ALERTROUTER_HISTORY_SIZE` | `500` | Routed alerts the console keeps |
-| `ALERTROUTER_MAX_EVENT_STREAMS` | `32` | Console event streams open at once; `0` refuses them all |
-| `ALERTROUTER_LOG_FORMAT` | `json` | `json` or `console` |
-| `ALERTROUTER_DEBUG` | `false` | Debug logging |
+| Variable                           | Default         | Meaning                                                                                                                                                                                                 |
+| ---------------------------------- | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ALERTROUTER_ADDR`                 | `:8080`         | Listen address of the container's one port; `next dev` takes `--port` instead                                                                                                                           |
+| `ALERTROUTER_POLICIES`             | empty           | Team policies directory; empty serves the bundle compiled into the app                                                                                                                                  |
+| `ALERTROUTER_TEAMS_FILE`           | empty           | Team directory; empty serves the one compiled into the app. Every team needs a `<team>.alerts` policy                                                                                                   |
+| `ALERTROUTER_RELOAD_INTERVAL`      | `30s`           | How often the policies directory is polled; `0` turns polling off                                                                                                                                       |
+| `ALERTROUTER_SHUTDOWN_TIMEOUT`     | `15s`           | How long a graceful shutdown waits for requests in flight                                                                                                                                               |
+| `ALERTROUTER_EVALUATION_TIMEOUT`   | `50ms`          | How long one alert's evaluation may take; past it the alert takes the platform's page or the fallback. The Go service's default was `1s`; the policies take microseconds, and a slow one holds a worker |
+| `ALERTROUTER_WORKERS`              | 2 to 4, by CPUs | Worker threads that evaluate team policies; one team gets at most half                                                                                                                                  |
+| `ALERTROUTER_BATCH_TIMEOUT`        | `10s`           | How long the answer to a webhook may take, from its arrival; evaluations must start in the first half                                                                                                   |
+| `ALERTROUTER_DEDUP_TTL`            | `5m`            | How long a delivery is remembered; `0` turns deduplication off                                                                                                                                          |
+| `ALERTROUTER_DEDUP_MAX_ENTRIES`    | `100000`        | Deliveries deduplication remembers at most, oldest forgotten first                                                                                                                                      |
+| `ALERTROUTER_DISPATCH_CONCURRENCY` | `16`            | Deliveries in flight at once                                                                                                                                                                            |
+| `ALERTROUTER_HISTORY_SIZE`         | `500`           | Routed alerts the console keeps                                                                                                                                                                         |
+| `ALERTROUTER_MAX_EVENT_STREAMS`    | `32`            | Console event streams open at once; `0` refuses them all                                                                                                                                                |
+| `ALERTROUTER_LOG_FORMAT`           | `json`          | `json` or `console`                                                                                                                                                                                     |
+| `ALERTROUTER_DEBUG`                | `false`         | Debug logging                                                                                                                                                                                           |
 
 ## Differences from a Go host
 

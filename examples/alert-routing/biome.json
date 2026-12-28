@@ -37,10 +37,19 @@
     },
     "domains": {
       "next": "recommended",
-      "react": "recommended"
+      "react": "recommended",
+      "playwright": "none"
     }
   },
   "overrides": [
+    {
+      "includes": ["test/ui/**"],
+      "linter": {
+        "domains": {
+          "playwright": "recommended"
+        }
+      }
+    },
     {
       "includes": ["src/components/ui/**"],
       "linter": {
