@@ -67,5 +67,8 @@
     "check:playground": "bun .vuepress/components/playground/check-highlighting.ts",
     "preview": "http-server ./.vuepress/dist",
     "vp-update": "bunx vp-update"
+  },
+  "overrides": {
+    "vue-router": "^5.7.7"
   }
 }

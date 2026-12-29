@@ -89,6 +89,11 @@ jobs:
           # and releases sections.
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+      # Renovate merges updates of the docs by itself, and a build that
+      # succeeds can still show visitors a blank page.
+      - name: Open every page in Chrome
+        run: mise run docs-check
+
       - name: Upload Artifacts
         # Only the deploy job consumes this, and it runs on push, dispatch and
         # schedule.
