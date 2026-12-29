@@ -3,10 +3,15 @@ name: Pull Request Hygiene
 # release-please derives the next version and the changelog from commit titles,
 # and squash-merges take the PR title. An unconventional title is therefore a
 # silently wrong release, which is what this check prevents.
-
+#
+# It runs on pull_request, because GitHub refuses to start this workflow on
+# pull_request_target. A pull request from a fork gets a read-only token there,
+# so its title is still checked, but the comment and the labels are missing.
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, reopened, edited, synchronize]
+
+permissions: {}
 
 env:
   # mise itself, pinned; go.yaml explains why.
@@ -57,8 +62,7 @@ jobs:
   # This runs release-please's own parser over the message the merge will
   # create; .github/commit-lint/check.ts explains the failure it catches.
   #
-  # pull_request_target checks out the base branch, so the script that runs is
-  # main's; the PR only supplies the title and body, as data in env.
+  # The title and the body come in as data, through env.
   commit-message:
     name: Validate squash commit message
     runs-on: ubuntu-latest
