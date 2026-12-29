@@ -1,6 +1,8 @@
 package compat
 
 import (
+	"slices"
+
 	"github.com/spechtlabs/sigil/internal/constant"
 	"github.com/spechtlabs/sigil/internal/kind"
 )
@@ -36,17 +38,53 @@ func (d *differ) decisions() {
 	d.reorder("decisions", "the decisions were reordered", ", ", names(d.old.Decisions), names(d.next.Decisions))
 }
 
-// reasons compares the reasons of a decision both kinds declare.
+// reasons compares the reasons of a decision both kinds declare, and
+// whether its reason list is open.
+//
+// Opening a list is compatible, and closing one breaks every policy that
+// declares a reason of its own. While the list stays open, declaring or
+// undeclaring a reason never stops a policy compiling, since the decision
+// takes the name either way. Undeclaring one hands it to the policies: a
+// removal is never compatible, and here the reason loses whatever rank
+// the kind gave it. Declaring one is compatible unless the scoped
+// `precedence` ranks it, which moves a reason policies may already
+// construct up from the place below every declared reason.
 func (d *differ) reasons(old, next *kind.Decision) {
+	path := "decision " + old.Name + " reason "
+	call := old.Name + "(reason: "
 	for _, r := range missing(old.Reasons, next.Reasons) {
-		d.add(Change{
-			Op: Removed, Class: Breaking, Path: "decision " + old.Name + " reason " + r, Old: r,
+		c := Change{
+			Op: Removed, Class: Breaking, Path: path + r, Old: r,
 			Message: "decision " + old.Name + " lost reason `" + r + "`",
-			Why:     "policies that construct " + old.Name + "(reason: " + r + ") no longer compile",
-		})
+			Why:     "policies that construct " + call + r + ") no longer compile",
+		}
+		if next.Open {
+			c.Class, c.Fix = Behavior, behaviorFix
+			c.Message = "decision " + old.Name + " no longer declares reason `" + r + "`"
+			c.Why = "every policy still compiles, since " + old.Name + " takes any reason, but " + call + r + ") is a reason of the policy's own now, which ranks below every declared reason"
+		}
+		d.add(c)
 	}
 	for _, r := range missing(next.Reasons, old.Reasons) {
-		d.add(Change{Op: Added, Class: Compatible, Path: "decision " + old.Name + " reason " + r, New: r, Message: "decision " + old.Name + " gained reason `" + r + "`"})
+		c := Change{Op: Added, Class: Compatible, Path: path + r, New: r, Message: "decision " + old.Name + " gained reason `" + r + "`"}
+		if old.Open && slices.Contains(next.Ranked, r) {
+			c.Class, c.Fix = Behavior, behaviorFix
+			c.Why = "every policy still compiles, but a policy that already constructs " + call + r + ") gets the rank the kind now gives it"
+		}
+		d.add(c)
+	}
+	switch {
+	case !old.Open && next.Open:
+		d.add(Change{
+			Op: Added, Class: Compatible, Path: path + kind.OpenReason, New: kind.OpenReason,
+			Message: "decision " + old.Name + " opened its reasons with `" + kind.OpenReason + "`",
+		})
+	case old.Open && !next.Open:
+		d.add(Change{
+			Op: Removed, Class: Breaking, Path: path + kind.OpenReason, Old: kind.OpenReason,
+			Message: "decision " + old.Name + " closed its reasons",
+			Why:     "policies that construct " + old.Name + "(...) with a reason of their own no longer compile",
+		})
 	}
 	d.reorder("decision "+old.Name+" reasons", "decision "+old.Name+" reordered its reasons", " | ", old.Reasons, next.Reasons)
 }

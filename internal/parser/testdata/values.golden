@@ -1,0 +1,25 @@
+policy gateway.pipeline: Route@1 [2:1-27:2]
+  let empty = Usage() [4:1-4:20]
+  let step = Step(upstream: "bedrock", until: 80) [5:1-5:48]
+  let steps = [Step(upstream: "bedrock", until: 80), Step(upstream: "foundry")] [6:1-6:78]
+  let nested = Plan(first: Step(upstream: "bedrock"), rest: [], note: Note(text: "x").text) [7:1-7:90]
+  let names = (collect s in steps: s.upstream) [8:1-8:43]
+  let built = (collect u in upstreams: Step(upstream: u, until: (limits[u] ?? 100))) [9:1-9:79]
+  let pairs = (collect s in steps: [s.upstream, Step(upstream: "x").upstream]) [10:1-10:75]
+  let deep = (collect s in ((filter t in steps: (t.until > 0))): (collect u in upstreams: (u == s.upstream))) [11:1-11:98]
+  let keyed = {Step(upstream: "a").upstream: 1, "b": 2} [12:1-12:54]
+  let broken = Step(upstream: "a-long-upstream-name-that-does-not-fit-on-one-line-with-the-others", until: 80) [13:1-17:2]
+  when (model.name in {Step(upstream: "a").upstream: true}) { [19:1-21:2]
+    route(reason: fill_quota, via: (collect s in steps: s.upstream)) [20:3-20:65]
+  }
+  match Step(upstream: model.name).upstream { [23:1-27:2]
+    in ((collect s in steps: s.upstream)) if (Step(upstream: "a") == step) => { [24:3-24:110]
+      route(reason: fill_quota, via: names) [24:73-24:110]
+    }
+    Step(upstream: "x").upstream => { [25:3-25:56]
+      deny(reason: blocked) [25:35-25:56]
+    }
+    _ => { [26:3-26:81]
+      route(reason: pipeline, steps: (collect u in upstreams: Step(upstream: u))) [26:8-26:81]
+    }
+  }

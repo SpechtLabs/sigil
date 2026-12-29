@@ -39,7 +39,8 @@ type Options struct {
 type Decision struct {
 	Payload reflect.Type // a struct type whose tagged fields are the payload
 	Name    string
-	Reasons []string
+	Reasons []string // the declared reasons
+	Open    bool     // whether policies may construct it with reasons it doesn't declare
 }
 
 // Ranking ranks the reasons of one decision, highest first.

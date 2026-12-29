@@ -1,0 +1,7 @@
+roots:Gate: deny(reason: soak_too_short)
+
+trace: 2 candidates
+  * deny(reason: soak_too_short)  ../check/testdata/roots/deploy/guardrails.sigil:6:3
+      when soak < min_soak
+    approve(reason: platform)     ../check/testdata/roots/deploy/platform.sigil:6:3
+--- ok ---

@@ -32,8 +32,10 @@ const (
 //     the other list operators, the left side's list;
 //   - after `has`: the key type of the map on the left;
 //   - after `??`: what the optional on the left holds;
-//   - an argument: the host function's parameter, the payload field, or
-//     the invoked policy's param;
+//   - an argument: the host function's parameter, the payload field, the
+//     invoked policy's param, or the field of a struct value;
+//   - an arm's pattern: the type of the match's subject, as the right
+//     side of the comparison the pattern stands for;
 //   - an index: the map's key type, or int for a list;
 //   - a param's default or bound: the param's type;
 //   - an element of a list or map literal: what the literal's context
@@ -70,6 +72,8 @@ func (v *view) expected(c *cursor, env *check.Env) types.Type { //nolint:returni
 		}
 	case opLike, opMatches:
 		return types.String
+	case opValue:
+		return nil
 	}
 	if t := v.indexType(c, env); t != nil {
 		return t
@@ -104,8 +108,8 @@ func (v *view) indexType(c *cursor, env *check.Env) types.Type { //nolint:return
 }
 
 // argType returns the type the argument the cursor is in takes: a host
-// function's parameter at its position, a constructor's payload field, or
-// an invoked policy's param, or nil.
+// function's parameter at its position, a struct value's field, a
+// constructor's payload field, or an invoked policy's param, or nil.
 func (v *view) argType(c *cursor, env *check.Env) types.Type { //nolint:returninterface // a type is any of five kinds
 	s := c.site
 	if s == nil {
@@ -115,6 +119,8 @@ func (v *view) argType(c *cursor, env *check.Env) types.Type { //nolint:returnin
 	switch {
 	case s.fn && b.Entity == check.Function && s.index < len(b.Func.Params):
 		return b.Func.Params[s.index]
+	case s.fn && s.arg != "":
+		return structFieldType(structOf(env, s.name), s.arg)
 	case s.arg == "" || s.fn:
 	case b.Entity == check.DecisionName:
 		if f := env.Kind().Decision(s.name).Field(s.arg); f != nil {
@@ -126,6 +132,33 @@ func (v *view) argType(c *cursor, env *check.Env) types.Type { //nolint:returnin
 		}
 	}
 	return nil
+}
+
+// structFieldType returns the type of the value the field name of a
+// struct value of type st takes, which is what an optional field holds,
+// or nil for no struct or no such field.
+func structFieldType(st *types.Struct, name string) types.Type { //nolint:returninterface // a type is any of five kinds
+	if st == nil {
+		return nil
+	}
+	f := st.Field(name)
+	if f == nil {
+		return nil
+	}
+	if opt, ok := f.Type.(*types.Optional); ok {
+		return opt.Elem
+	}
+	return f.Type
+}
+
+// structOf returns the struct type of env's kind that name names where a
+// struct value can be built, or nil: a name the document or the kind
+// gives another meaning isn't one.
+func structOf(env *check.Env, name string) *types.Struct {
+	if _, taken := env.Lookup(name); taken {
+		return nil
+	}
+	return env.Kind().Type(name)
 }
 
 // paramType returns the type of the param whose default or bound the

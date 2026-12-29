@@ -289,6 +289,9 @@ func fail(w io.Writer, format output.Format, diags diag.ErrorList, src diag.Sour
 func pure(p *project.Project, c *contents, root string) humane.Error {
 	used := map[*project.Group][]string{}
 	for name := range c.docs {
+		if p.Kindless(name) {
+			continue // a module without a kind calls no host function
+		}
 		g := p.Group(name)
 		used[g] = append(used[g], name)
 	}

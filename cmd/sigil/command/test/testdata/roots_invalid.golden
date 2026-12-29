@@ -1,0 +1,10 @@
+FAIL  testdata/rootsbad/both_test.yaml
+      testdata/rootsbad/both_test.yaml: the test file names a policy and the roots of a kind
+        = help: keep `policy: <name>` to evaluate one policy, or `roots: <Kind>` to evaluate every root of the kind together
+FAIL  testdata/rootsbad/unknown_test.yaml
+      error: no policy is written against kind Gates
+        = help: did you mean "Gate"? the bundle's policies are written against: Gate, Grant
+✗ 2 of 2 test files couldn't run
+--- error ---
+2 of 2 test files couldn't run
+advice: each failure above says what the policy decided and what the case expected, or why the file couldn't run

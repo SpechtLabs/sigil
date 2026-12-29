@@ -1,0 +1,10 @@
+testdata/roots/deploy/platform.sigil:1:1: error: deploy.platform doesn't invoke deploy.guardrails
+  |
+1 | policy deploy.platform: Gate@1
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: the host requires deploy.guardrails for every Gate policy; import it with `use deploy.guardrails` and invoke it at the top level
+
+✗ checked 7 files, 1 error
+--- error ---
+check found 1 error
+advice: each diagnostic above says where the problem is and how to fix it

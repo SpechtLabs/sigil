@@ -253,6 +253,79 @@ func TestPolicyEval(t *testing.T) {
 			want: "deny a 4:13 [true] *\nreview a 5:13 [true]", winner: "deny a", payload: map[string]any{},
 		},
 		{
+			name: "the first arm that fits is the only one that fires",
+			src:  "policy p: Test@1\nmatch environment {\n  like \"prod*\" => deny(reason: a)\n  \"production\" => deny(reason: b)\n  _ => deny(reason: d)\n}",
+			want: "deny a 3:19 [match environment { like \"prod*\" }] *", winner: "deny a", payload: map[string]any{},
+		},
+		{
+			name: "a guard that doesn't hold passes the subject on",
+			src:  "policy p: Test@1\nmatch environment {\n  \"production\" if release.hotfix => deny(reason: a)\n  \"production\" => deny(reason: b)\n  _ => deny(reason: d)\n}",
+			want: "deny b 4:19 [match environment { \"production\" }] *", winner: "deny b", payload: map[string]any{},
+		},
+		{
+			name: "the wildcard takes what no arm fits",
+			src:  "policy p: Test@1\nmatch environment {\n  \"staging\" => deny(reason: a)\n  in [\"dev\", \"test\"] => deny(reason: b)\n  _ => deny(reason: d)\n}",
+			want: "deny d 5:8 [match environment { _ }] *", winner: "deny d", payload: map[string]any{},
+		},
+		{
+			name: "a match without a fitting arm fires nothing",
+			src:  "policy p: Test@1\nmatch environment {\n  \"staging\" => deny(reason: a)\n  not in [\"production\"] => deny(reason: b)\n}",
+			want: "", winner: "default", payload: map[string]any{},
+		},
+		{
+			name:    "every statement of the chosen arm applies, under the enclosing rule",
+			src:     "policy p: Test@1\nwhen not release.hotfix {\n  match release.soak {\n    < 1h => deny(reason: a)\n    >= 1h => {\n      let who = actor.name\n      review(reason: a, approvers: [who])\n      when who != \"\" { approve(reason: a) }\n      assert(\"named\", who != \"\")\n    }\n  }\n}",
+			collect: true,
+			input:   func(in Input) Input { in.Release.Hotfix = false; in.Release.Soak = 2 * time.Hour; return in },
+			want:    "review a 7:7 [not release.hotfix | match release.soak { >= 1h }] *\napprove a 8:24 [not release.hotfix | match release.soak { >= 1h } | who != \"\"] *", winner: "none",
+		},
+		{
+			name:    "two matches decide independently",
+			src:     "policy p: Test@1\nmatch environment {\n  \"production\" => deny(reason: a)\n}\nmatch environment {\n  like \"prod*\" => approve(reason: a)\n}",
+			collect: true, want: "deny a 3:19 [match environment { \"production\" }] *\napprove a 6:19 [match environment { like \"prod*\" }] *", winner: "none",
+		},
+		{
+			name: "a pattern that raises fails the arms after it too",
+			src:  "policy p: Test@1\nmatch environment {\n  \"staging\" => deny(reason: a)\n  actor.roles[9] => deny(reason: b)\n  _ => deny(reason: d)\n}",
+			err:  "p.sigil:4:3: index 9 out of range for a list of 2",
+		},
+		{
+			name: "an arm before a pattern that raises still fires alone",
+			src:  "policy p: Test@1\nmatch environment {\n  \"production\" => deny(reason: a)\n  actor.roles[9] => deny(reason: b)\n}",
+			want: "deny a 3:19 [match environment { \"production\" }] *", winner: "deny a", payload: map[string]any{},
+		},
+		{
+			name: "a subject that raises fails a match that starts with a wildcard",
+			src:  "policy p: Test@1\nmatch actor.roles[9] {\n  _ => deny(reason: a)\n}",
+			err:  "p.sigil:2:7: index 9 out of range for a list of 2",
+		},
+		{
+			name: "a subject that raises fails a guarded wildcard and the arms after it",
+			src:  "policy p: Test@1\nmatch actor.roles[9] {\n  _ if release.hotfix => deny(reason: a)\n  \"x\" => deny(reason: b)\n}",
+			err:  "p.sigil:2:7: index 9 out of range for a list of 2",
+		},
+		{
+			name: "a guard is read only when its pattern fits",
+			src:  "policy p: Test@1\nmatch environment {\n  \"staging\" if actor.roles[9] == \"x\" => deny(reason: a)\n  _ => deny(reason: d)\n}",
+			want: "deny d 4:8 [match environment { _ }] *", winner: "deny d", payload: map[string]any{},
+		},
+		{
+			name: "a guard that raises fails its arm and the arms after it",
+			src:  "policy p: Test@1\nmatch environment {\n  \"production\" if actor.roles[9] == \"x\" => deny(reason: a)\n  _ => deny(reason: d)\n}",
+			err:  "p.sigil:3:19: index 9 out of range for a list of 2",
+		},
+		{
+			name:  "a match in a rule that doesn't hold reads nothing",
+			src:   "policy p: Test@1\nwhen release.hotfix {\n  match actor.roles[9] {\n    _ => deny(reason: a)\n  }\n}",
+			input: func(in Input) Input { in.Release.Hotfix = false; return in },
+			want:  "", winner: "default", payload: map[string]any{},
+		},
+		{
+			name: "an assert under an arm that can't be reached fails with the cause",
+			src:  "policy p: Test@1\nmatch environment {\n  actor.roles[9] => deny(reason: b)\n  _ => assert(\"x\", true)\n}",
+			want: "", winner: "default", payload: map[string]any{}, failed: "x", cause: "p.sigil:3:3: index 9 out of range for a list of 2",
+		},
+		{
 			name: "collecting kind with nothing fired", src: "policy p: Test@1\nwhen false { deny(reason: a) }\nassert(\"empty\", deny not in outcome)",
 			collect: true, want: "", winner: "none",
 		},

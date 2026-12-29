@@ -12,11 +12,16 @@
 //     to an input, host function, decision, enum or enum value.
 //   - unused-let: a private let is never read.
 //   - gated-assert: a policy holding asserts, directly or through its own
-//     invocations, is invoked under `when` and the host doesn't require it.
+//     invocations, is invoked under `when` or in a match arm and the host
+//     doesn't require it.
 //   - gated-deny: the same for a policy holding constructors of the
 //     decision a `collect one` kind ranks highest.
 //   - duplicate-invocation: a policy is invoked twice with the same
-//     arguments, in any order.
+//     arguments, in any order, other than in two arms of one match.
+//   - similar-reason: a reason a policy declares on an open decision is
+//     one edit away from another reason of the decision.
+//   - shared-reason: every constructor a policy has of an open decision,
+//     three or more, gives the same reason.
 //   - qualified-imports: a selective import is used. Off by default.
 //   - path-matches-name: a document's name doesn't match its file's path.
 //     Off by default.
@@ -28,6 +33,7 @@ package lint
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"sort"
 	"strings"
@@ -36,6 +42,7 @@ import (
 	"github.com/spechtlabs/sigil/internal/bundle"
 	"github.com/spechtlabs/sigil/internal/diag"
 	"github.com/spechtlabs/sigil/internal/kind"
+	"github.com/spechtlabs/sigil/internal/types"
 )
 
 // Levels a lint can be set to.
@@ -54,6 +61,8 @@ const (
 	GatedAssert         = "gated-assert"
 	GatedDeny           = "gated-deny"
 	DuplicateInvocation = "duplicate-invocation"
+	SimilarReason       = "similar-reason"
+	SharedReason        = "shared-reason"
 	QualifiedImports    = "qualified-imports"
 	PathMatchesName     = "path-matches-name"
 )
@@ -64,9 +73,11 @@ var All = []Lint{
 	{Name: UnusedImport, Default: Warn, Summary: "A `use` binds a name nothing reads or invokes."},
 	{Name: ShadowedKindName, Default: Warn, Summary: "A document keeps a name the kind has since given to an input, host function, decision, enum or enum value."},
 	{Name: UnusedLet, Default: Warn, Summary: "A private let is never read."},
-	{Name: GatedAssert, Default: Warn, Summary: "A policy holding asserts, directly or through its own invocations, is invoked under `when` and isn't required."},
-	{Name: GatedDeny, Default: Warn, Summary: "A policy holding constructors of the decision a `collect one` kind ranks highest is invoked under `when` and isn't required."},
-	{Name: DuplicateInvocation, Default: Warn, Summary: "A policy is invoked twice with the same arguments, in any order."},
+	{Name: GatedAssert, Default: Warn, Summary: "A policy holding asserts, directly or through its own invocations, is invoked under `when` or in a match arm and isn't required."},
+	{Name: GatedDeny, Default: Warn, Summary: "A policy holding constructors of the decision a `collect one` kind ranks highest is invoked under `when` or in a match arm and isn't required."},
+	{Name: DuplicateInvocation, Default: Warn, Summary: "A policy is invoked twice with the same arguments, in any order, other than in two arms of one match."},
+	{Name: SimilarReason, Default: Warn, Summary: "A reason a policy declares on an open decision is one edit away from another reason of the decision."},
+	{Name: SharedReason, Default: Warn, Summary: "Every constructor a policy has of an open decision, three or more, gives the same reason."},
 	{Name: QualifiedImports, Default: Off, Summary: "A selective import is used."},
 	{Name: PathMatchesName, Default: Off, Summary: "A document's name doesn't match its file's path."},
 }
@@ -225,6 +236,7 @@ func (l *linter) doc(d *bundle.Document) {
 	l.unusedLets(d, stmts)
 	l.shadows(d)
 	l.invocations(d, stmts)
+	l.reasons(d, stmts)
 	l.pathMatchesName(d, header)
 }
 
@@ -329,17 +341,28 @@ func (l *linter) shadows(d *bundle.Document) {
 // invocations reports gated invocations of policies with asserts or
 // denies, and invocations that repeat an earlier one exactly.
 func (l *linter) invocations(d *bundle.Document, stmts []ast.Stmt) {
-	l.invocationsIn(d, stmts, false, map[string]*ast.CallStmt{})
+	if len(d.Info.Invocations) == 0 {
+		return // most documents invoke nothing, and need no map of what they did
+	}
+	l.invocationsIn(d, stmts, "", map[string]*ast.CallStmt{})
 }
 
-// invocationsIn checks the invocations among stmts; gated is set inside
-// a `when`, and seen holds the document's invocations so far by callee
-// and arguments.
-func (l *linter) invocationsIn(d *bundle.Document, stmts []ast.Stmt, gated bool, seen map[string]*ast.CallStmt) {
+// Where a gated invocation stands, as a finding says it.
+const (
+	underWhen = "under `when`"
+	inArm     = "in a match arm"
+)
+
+// invocationsIn checks the invocations among stmts; gate says what gates
+// them, a `when` or a match arm, and is empty at the top level. seen
+// holds the document's invocations so far by callee and arguments.
+func (l *linter) invocationsIn(d *bundle.Document, stmts []ast.Stmt, gate string, seen map[string]*ast.CallStmt) {
 	for _, s := range stmts {
 		switch s := s.(type) {
 		case *ast.WhenStmt:
-			l.invocationsIn(d, s.Body, true, seen)
+			l.invocationsIn(d, s.Body, underWhen, seen)
+		case *ast.MatchStmt:
+			l.armInvocations(d, s, seen)
 		case *ast.CallStmt:
 			target, ok := d.Info.Invocations[s]
 			if !ok {
@@ -353,25 +376,50 @@ func (l *linter) invocationsIn(d *bundle.Document, stmts []ast.Stmt, gated bool,
 			} else {
 				seen[key] = s
 			}
-			if gated && !slices.Contains(l.o.Required, target) {
-				l.gated(d, s, target)
+			if gate != "" && !slices.Contains(l.o.Required, target) {
+				l.gated(d, s, target, gate)
 			}
 		}
 	}
 }
 
+// armInvocations checks the invocations in the arms of a match. Only one
+// arm applies, so an invocation doesn't repeat one in another arm of the
+// same match; each arm is compared with what came before the match, and
+// what the arms invoke counts as seen after it.
+func (l *linter) armInvocations(d *bundle.Document, s *ast.MatchStmt, seen map[string]*ast.CallStmt) {
+	added := map[string]*ast.CallStmt{}
+	for _, arm := range s.Arms {
+		local := maps.Clone(seen)
+		l.invocationsIn(d, arm.Body, inArm, local)
+		for key, call := range local {
+			if _, before := seen[key]; before {
+				continue
+			}
+			if first, ok := added[key]; !ok || call.Pos().Offset < first.Pos().Offset {
+				added[key] = call
+			}
+		}
+	}
+	maps.Copy(seen, added)
+}
+
 // gated reports a gated invocation of a policy that holds asserts or
-// denies.
-func (l *linter) gated(d *bundle.Document, s *ast.CallStmt, target string) {
+// denies. gate says what gates it.
+func (l *linter) gated(d *bundle.Document, s *ast.CallStmt, target, gate string) {
+	while := "while the condition holds"
+	if gate == inArm {
+		while = "when that arm applies"
+	}
 	c := l.contents(target)
 	if c.asserts {
-		l.reportf(GatedAssert, d, s, "its asserts only run while the condition holds; invoke it at the top level, or have the host require it",
-			"%s holds asserts and is invoked under `when`", target)
+		l.reportf(GatedAssert, d, s, "its asserts only run "+while+"; invoke it at the top level, or have the host require it",
+			"%s holds asserts and is invoked %s", target, gate)
 	}
 	if c.denies {
 		deny := l.o.Kind.Precedence[0]
-		l.reportf(GatedDeny, d, s, fmt.Sprintf("its %s rules only fire while the condition holds; invoke it at the top level, or have the host require it", deny),
-			"%s holds %s rules and is invoked under `when`", target, deny)
+		l.reportf(GatedDeny, d, s, fmt.Sprintf("its %s rules only fire %s; invoke it at the top level, or have the host require it", deny, while),
+			"%s holds %s rules and is invoked %s", target, deny, gate)
 	}
 }
 
@@ -422,6 +470,171 @@ func (l *linter) deny() string {
 	return ""
 }
 
+// reasonUse is one place a document names a reason of an open decision
+// that the decision doesn't declare: a constructor's `reason:`, or a
+// `decision.reason` or `outcome.decision.reason` in an expression.
+type reasonUse struct {
+	d  *kind.Decision
+	id *ast.Ident
+}
+
+// reasons runs the lints on the reasons a document declares by using
+// them, which only an open decision lets it.
+func (l *linter) reasons(d *bundle.Document, stmts []ast.Stmt) {
+	if !slices.ContainsFunc(l.o.Kind.Decisions, func(dec *kind.Decision) bool { return dec.Open }) {
+		return
+	}
+	var uses []reasonUse
+	given := map[string][]*ast.Ident{} // the reason of each constructor of an open decision, by decision, in source order
+	add := func(dec *kind.Decision, id *ast.Ident) {
+		if dec != nil && dec.Open && !dec.HasReason(id.Name) {
+			uses = append(uses, reasonUse{d: dec, id: id})
+		}
+	}
+	construct := func(dec *kind.Decision, id *ast.Ident) {
+		add(dec, id)
+		if dec != nil && dec.Open {
+			given[dec.Name] = append(given[dec.Name], id)
+		}
+	}
+	walkStmts(stmts, func(s ast.Stmt) {
+		if call, ok := s.(*ast.CallStmt); ok {
+			if id := d.Info.Reasons[call]; id != nil {
+				construct(d.Info.Constructors[call], id)
+			}
+		}
+		eachExpr(d, s, func(x ast.Expr) {
+			ast.Inspect(x, func(e ast.Expr) bool {
+				if sel, ok := e.(*ast.SelectorExpr); ok {
+					add(l.reasonRef(d, sel), sel.Sel)
+				}
+				return true
+			})
+		})
+	})
+	sort.SliceStable(uses, func(i, j int) bool { return uses[i].id.Pos().Offset < uses[j].id.Pos().Offset })
+	l.similarReasons(d, uses)
+	l.sharedReasons(d, given)
+}
+
+// reasonRef returns the decision whose reason the selector x names in an
+// expression: `route.pinned`, a decision value, or `outcome.route.pinned`,
+// the candidates narrowed to one reason. It returns nil for any other
+// selector, such as a candidate's payload field.
+func (l *linter) reasonRef(d *bundle.Document, x *ast.SelectorExpr) *kind.Decision {
+	switch recv := x.X.(type) {
+	case *ast.Ident:
+		if d.Info.Types[x] == types.Decision {
+			return l.o.Kind.Decision(recv.Name)
+		}
+	case *ast.SelectorExpr:
+		if _, ok := recv.X.(*ast.Outcome); !ok {
+			return nil
+		}
+		// The narrowed list keeps the type of the list it narrows; a
+		// payload field read off the list is an error the checker
+		// reported, so the document isn't here.
+		if dec := l.o.Kind.Decision(recv.Sel.Name); dec != nil && dec.Field(x.Sel.Name) == nil && x.Sel.Name != "reason" {
+			return dec
+		}
+	}
+	return nil
+}
+
+// similarReasons reports each reason a document declares that is one
+// edit away from a reason its decision declares, or from another the
+// document gave the decision first: on an open decision a misspelled
+// reason compiles, as a reason of its own. Each name is reported once,
+// where it first appears.
+func (l *linter) similarReasons(d *bundle.Document, uses []reasonUse) {
+	type seen struct {
+		name string
+		line int
+	}
+	first := map[string][]seen{} // the document's own reasons so far, by decision
+	for _, u := range uses {
+		name, dec := u.id.Name, u.d
+		known := first[dec.Name]
+		if slices.ContainsFunc(known, func(s seen) bool { return s.name == name }) {
+			continue
+		}
+		first[dec.Name] = append(known, seen{name: name, line: u.id.Pos().Line})
+		why := fmt.Sprintf("%s takes any reason, so a misspelled one compiles as a reason of its own", dec.Name)
+		if i := slices.IndexFunc(dec.Reasons, func(r string) bool { return oneEdit(name, r) }); i >= 0 {
+			l.reportf(SimilarReason, d, u.id, fmt.Sprintf("did you mean `%s`? %s, which ranks below every reason %s declares", dec.Reasons[i], why, dec.Name),
+				"reason %s is one edit away from %s, which %s declares", name, dec.Reasons[i], dec.Name)
+			continue
+		}
+		if i := slices.IndexFunc(known, func(s seen) bool { return oneEdit(name, s.name) }); i >= 0 {
+			l.reportf(SimilarReason, d, u.id, fmt.Sprintf("did you mean `%s`? %s", known[i].name, why),
+				"reason %s is one edit away from %s, a reason of %s on line %d", name, known[i].name, dec.Name, known[i].line)
+		}
+	}
+}
+
+// sharedReasonMin is how many constructors of one decision a policy needs
+// before one reason on all of them is reported: two rules that mean the
+// same thing share a reason by design, and a third makes it a pattern.
+const sharedReasonMin = 3
+
+// sharedReasons reports each open decision whose constructors in the
+// document, three or more, all give one reason. The decision takes any
+// reason so that each rule can say why it exists; one reason on every
+// rule tells the host, the trace and a metric nothing about which rule
+// decided. A closed decision is left alone: the kind chose its reasons,
+// and may have declared only one. given holds the reasons by decision.
+func (l *linter) sharedReasons(d *bundle.Document, given map[string][]*ast.Ident) {
+	for _, dec := range l.o.Kind.Decisions {
+		ids := given[dec.Name]
+		if len(ids) < sharedReasonMin || slices.ContainsFunc(ids, func(id *ast.Ident) bool { return id.Name != ids[0].Name }) {
+			continue
+		}
+		l.reportf(SharedReason, d, ids[0],
+			fmt.Sprintf("%s takes any reason, so give each rule its own, one that says why the rule exists; the result then tells the rules apart", dec.Name),
+			"all %d %s constructors in %s give the reason %s", len(ids), dec.Name, d.Name, ids[0].Name)
+	}
+}
+
+// oneEdit reports whether a and b are two names an author most likely
+// meant as one: a single insertion, deletion, substitution or swap of
+// adjacent letters apart, or apart in case alone. Names that count something
+// off, `tier1` and `tier2` or `zone_a` and `zone_b`, are a series rather
+// than a typo, and names under four letters are too short to tell.
+func oneEdit(a, b string) bool {
+	if a == b || min(len(a), len(b)) < 4 || diag.Distance(a, b) > 1 {
+		return false
+	}
+	return !series(a, b)
+}
+
+// series reports whether a and b differ in one character that numbers or
+// letters them: a digit, or a letter that is a word of its own between
+// underscores.
+func series(a, b string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	at := -1
+	for i := range len(a) {
+		if a[i] == b[i] {
+			continue
+		}
+		if at >= 0 {
+			return false // a swap of adjacent letters
+		}
+		at = i
+	}
+	if at < 0 {
+		return false
+	}
+	digit := func(c byte) bool { return c >= '0' && c <= '9' }
+	if digit(a[at]) && digit(b[at]) {
+		return true
+	}
+	alone := (at == 0 || a[at-1] == '_') && (at == len(a)-1 || a[at+1] == '_')
+	return alone
+}
+
 func (l *linter) pathMatchesName(d *bundle.Document, header ast.Node) {
 	if d.File == "" || strings.HasPrefix(d.File, "<") {
 		return // stdin has no path
@@ -434,13 +647,12 @@ func (l *linter) pathMatchesName(d *bundle.Document, header ast.Node) {
 		"%s is in %s, not in a file named after it", d.Name, d.File)
 }
 
-// walkStmts calls fn for every statement, descending into `when` bodies.
+// walkStmts calls fn for every statement, descending into `when` bodies
+// and the arms of a match.
 func walkStmts(stmts []ast.Stmt, fn func(ast.Stmt)) {
 	for _, s := range stmts {
 		fn(s)
-		if w, ok := s.(*ast.WhenStmt); ok {
-			walkStmts(w.Body, fn)
-		}
+		walkStmts(ast.Nested(s), fn)
 	}
 }
 
@@ -463,6 +675,11 @@ func eachExpr(d *bundle.Document, s ast.Stmt, fn func(ast.Expr)) {
 		visit(s.Default, s.Min, s.Max)
 	case *ast.WhenStmt:
 		visit(s.Cond)
+	case *ast.MatchStmt:
+		visit(s.Subject)
+		for _, arm := range s.Arms {
+			visit(arm.Pattern, arm.Guard)
+		}
 	case *ast.AssertStmt:
 		visit(s.Cond)
 	case *ast.CallStmt:

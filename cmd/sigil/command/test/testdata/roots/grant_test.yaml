@@ -1,0 +1,7 @@
+roots: Grant
+cases:
+  - name: the platform team writes
+    input: {team: platform}
+    expect:
+      outcome:
+        - {decision: write, reason: platform}

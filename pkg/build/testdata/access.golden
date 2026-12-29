@@ -23,6 +23,20 @@ pub let managed = service.labels has {"managed-by": "argocd"}
 pub let payments = "payments" in lower(service.name)
 pub let has_quota = quotas has critical or quotas[service.class] > 0
 
+// Values built from others.
+pub let authors = collect c in commits: lower(c.author)
+pub let self_authored = actor.name in authors
+pub let guests = collect r in actor.roles: Person(
+  name: r,
+  roles: ["guest", r],
+  level: read,
+)
+pub let pending = Change(
+  id: "CHG-0",
+  window: 30m,
+  base: Commit(author: actor.name, signed: false, at: now),
+)
+
 // The change.
 pub let signed = all c in commits: (c.signed and c.author != "")
 pub let fresh = any c in commits: now - c.at < 2h

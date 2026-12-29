@@ -66,9 +66,10 @@ per policy:
         asserts: [named_actor]
 
 A case expects a decision and reason, with the payload fields it lists; the
-whole outcome of a collect all kind under outcome:, in any order; the
-reasons of the asserts that fail; or, under error:, text the message of the
-runtime error it fails with contains. Inputs follow the rules of sigil eval.
+whole outcome of a collect all kind, in any order under outcome: or entry by
+entry under outcome_in_order:; the reasons of the asserts that fail; or, under
+error:, text the message of the runtime error it fails with contains. Inputs
+follow the rules of sigil eval.
 
 The stock sigil binary knows the host functions' signatures but not their
 implementations. A test file's stubs: give a host function results, such as
@@ -179,6 +180,10 @@ func missing(p *project.Project, file string, src []byte) (string, bool) {
 	s, err := testsuite.Parse(file, src)
 	if err != nil {
 		return "", false
+	}
+	if s.Roots != "" {
+		_, err := p.UnionOf(s.Roots)
+		return s.Target(), err != nil
 	}
 	return s.Policy, p.Group(s.Policy) == nil
 }

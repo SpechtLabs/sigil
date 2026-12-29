@@ -1,0 +1,5 @@
+// The module names no kind, so policies of both kinds import it.
+module gateway.names
+
+pub let platform_team = "platform"
+pub let min_soak = 24h

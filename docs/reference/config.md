@@ -164,6 +164,7 @@ Caused by
 
 - Every root the entry applies to must invoke `policy` unconditionally, the check a host makes with [`policy.Require`](/reference/go-api/#require).
 - Without `roots`, the entry applies to every policy of the required policy's kind that no other policy invokes, apart from the required ones.
+- Each of those roots must invoke the required policy itself, which is the check for a host that loads one root at a time with `Load`. A host that loads them together with [`LoadRoots`](/reference/go-api/#loadroots) needs only one root to invoke it; see [Required policies](/reference/evaluation/#required-policies). `sigil check --roots` narrows the check to a kind's policies and keeps `require` as it is.
 - Name the roots. A policy that another policy invokes isn't a root, even when the invocation sits under a `when`, so without `roots` the requirement doesn't reach it: if `evil.wrap` invokes `evil.prod` under a `when`, only `evil.wrap` must invoke the required policy, although a host can load `evil.prod` as a root.
 - With `trusted`, the required policy must be defined below this entry's `trusted` paths, where the host reads it. One defined anywhere else, among the paths or below another entry's `trusted`, is an error at the entry.
 - A required policy applies only to roots of its own kind, so one file can hold the requirements of several kinds.

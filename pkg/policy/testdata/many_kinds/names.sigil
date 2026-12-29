@@ -1,0 +1,6 @@
+// Constants both kinds read. The module names no kind, so a policy of
+// any kind may import it.
+module gateway.names
+
+pub let platform_team = "platform"
+pub let min_soak = 24h

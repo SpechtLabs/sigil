@@ -3,10 +3,15 @@ name: Pull Request Hygiene
 # release-please derives the next version and the changelog from commit titles,
 # and squash-merges take the PR title. An unconventional title is therefore a
 # silently wrong release, which is what this check prevents.
-
+#
+# It runs on pull_request, because GitHub refuses to start this workflow on
+# pull_request_target. A pull request from a fork gets a read-only token there,
+# so its title is still checked, but the comment and the labels are missing.
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, reopened, edited, synchronize]
+
+permissions: {}
 
 env:
   # mise itself, pinned; go.yaml explains why.
@@ -22,7 +27,7 @@ jobs:
       pull-requests: write
       contents: read
     steps:
-      - uses: amannn/action-semantic-pull-request@66e72920af32222769c386d81f89656ebcb6d6d5 # v6.1.4
+      - uses: amannn/action-semantic-pull-request@b0fd9c20aede61f407aa35cbbc880859a51ceac5 # v6.1.5
         id: lint_pr_title
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -57,8 +62,7 @@ jobs:
   # This runs release-please's own parser over the message the merge will
   # create; .github/commit-lint/check.ts explains the failure it catches.
   #
-  # pull_request_target checks out the base branch, so the script that runs is
-  # main's; the PR only supplies the title and body, as data in env.
+  # The title and the body come in as data, through env.
   commit-message:
     name: Validate squash commit message
     runs-on: ubuntu-latest
@@ -70,7 +74,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up mise
-        uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+        uses: jdx/mise-action@52c224d3fd1306f28093070a2459b5ad26d3fcf7 # v5.8.0
         with:
           version: ${{ env.MISE_VERSION }}
           install_args: bun

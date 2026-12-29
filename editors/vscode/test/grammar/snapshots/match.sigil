@@ -1,0 +1,39 @@
+// A match, struct values and collect, as sigil fmt writes them.
+policy gateway.models: Route@1
+
+let claude = ["bedrock", "foundry-claude"]
+let steps = collect u in claude: Step(upstream: u, until: 80)
+let first = Step(upstream: "bedrock", tags: collect s in (filter t in steps: t.until ?? 0 > 50): s.upstream)
+
+match model.name {
+  // A guard narrows a pattern.
+  "claude-opus-latest" if "platform" in user.groups => serve(reason: preview, as: "claude-opus-5-7")
+  "claude-opus-latest" => serve(reason: current_release, as: "claude-opus-5-6")
+
+  like "claude-fable-*" => route(reason: must_not_be_stored, via: ["bedrock-zdr"])
+  matches `^gpt-[0-9]+$` => route(reason: fill_quota, via: ["bedrock", "foundry-gpt"])
+  in ["o1", "o3"] => {
+    let both = ["foundry-gpt"]
+    route(reason: fill_quota, via: both)
+    assert("has_upstream", both != [])
+  }
+  not in known => deny(reason: unknown_model)
+  any in blocked => deny(reason: blocked)
+  _ if user.blocked => deny(reason: blocked)
+  _ => route(reason: bedrock_first, via: claude)
+}
+
+when user.active {
+  match request.tokens {
+    >= 100000 => deny(reason: too_large)
+    < 0 => assert("non_negative", false)
+    -1 + 1 => guardrails(min: 1)
+    _ => {
+      when user.trial {
+        match user.tier {
+          premium => route(reason: tier, via: claude)
+        }
+      }
+    }
+  }
+}

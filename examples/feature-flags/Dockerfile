@@ -12,7 +12,7 @@
 # sigil.wasm, the engine. WebAssembly is the same on every platform, so it's
 # built once, on the build platform. Keep in lockstep with the go pin in
 # ../../.mise.toml, and the flags with its wasm-build task.
-FROM --platform=$BUILDPLATFORM golang:1.27.4 AS wasm
+FROM --platform=$BUILDPLATFORM golang:1.27.5 AS wasm
 
 WORKDIR /src
 COPY go.mod go.sum ./
@@ -29,7 +29,7 @@ RUN --mount=type=cache,target=/go/pkg/mod \
 # The service. Keep the tag in lockstep with the rust pin in ../../.mise.toml.
 # trixie matches the runtime image's glibc, which the binary links against.
 # This stage runs on the target platform, so the binary is native to it.
-FROM rust:1.100.0-trixie AS build
+FROM rust:1.101.0-trixie AS build
 
 WORKDIR /src
 

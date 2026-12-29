@@ -38,6 +38,11 @@ func Inspect(x Expr, fn func(Expr) bool) {
 		for _, a := range x.Args {
 			Inspect(a, fn)
 		}
+	case *StructLit:
+		// The type's and the fields' names aren't expressions.
+		for _, f := range x.Fields {
+			Inspect(f.Value, fn)
+		}
 	case *QuantExpr:
 		Inspect(x.Var, fn)
 		Inspect(x.Range, fn)

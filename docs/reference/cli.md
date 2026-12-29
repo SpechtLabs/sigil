@@ -15,7 +15,7 @@ The tools read the exported kind file (`deploy_approval.sigil` in the running ex
 | [`sigil check`](#sigil-check) | Parses, type-checks and compiles policies against their kinds, and lints them | Kind file |
 | [`sigil eval`](#sigil-eval) | Evaluates a policy against a JSON or YAML input and prints the result and trace | Kind file; a host binary or stubs for functions |
 | [`sigil explain`](#sigil-explain) | Flattens a policy into its guarded decisions, with every invocation inlined | Kind file |
-| [`sigil test`](#sigil-test) | Runs test cases: an input plus the expected decision and reason, the asserts that fail, or a runtime error | Kind file; a host binary or stubs for functions |
+| [`sigil test`](#sigil-test) | Runs test cases: an input plus the expected decision and reason, a whole outcome, the asserts that fail, or a runtime error | Kind file; a host binary or stubs for functions |
 | [`sigil compile`](#sigil-compile) | Checks policies, then writes a copy of the binary with them compiled in, which evaluates them without any file | Kind file; a host binary for kinds with functions |
 | [`sigil export`](#sigil-export) | Writes the kind file of a kind linked into a host binary | A host binary; `sigil --help` lists it only there |
 | [`sigil gen go`](#sigil-gen-go) | Generates typed Go code from a kind file, for a Go service that doesn't import the host | Kind file |
@@ -42,20 +42,21 @@ cat policies.sigil | sigil eval --input release.json --policy payments.productio
 | A directory | Every `*.sigil` file below it, at any depth, and for `test` every [test file](/reference/test-files/) too. Entries whose names start with `.` are skipped, as the [loader](/reference/bundles/#loading-files) skips them, so a mounted ConfigMap volume reads as its keys. Symbolic links are followed |
 | `-` | One stream from stdin, which may hold several documents. `eval` then needs `--input` naming a file, since stdin can't hold both |
 
-- Documents from all arguments form one bundle, indexed by the names in their headers, as the host's `Load` does. A name defined in two files is an error here too, even when the two documents are of different kinds.
+- Documents from all arguments form one bundle, indexed by the names in their headers, as the host's `Load` does. A name defined in two files is an error here too, even when the two documents are of different kinds, as it is for a host that loads [several kinds from one bundle](/reference/bundles/#one-bundle-many-kinds).
 - Every file is read and parsed once, however many arguments name it, and a parse error is reported once.
 - There's no Go-style `./...`: a bundle isn't a package per directory, so there's nothing a non-recursive mode would select. To narrow a run, name the files or directories.
 - `-R` (`--recursive`) is still accepted by `check`, `eval` and `explain` and does nothing, since directories are always read recursively. It prints a deprecation notice.
 
 ### Kinds
 
-Each policy's and module's header names its kind, `policy payments.production: DeployApproval@1`. The command finds that kind in these sources, in this order:
+Each policy's header names its kind, `policy payments.production: DeployApproval@1`, and so does a module's, unless it's a [module without a kind](/reference/policy-files/#modules-without-a-kind). The command finds that kind in these sources, in this order:
 
 1. The kinds linked into a [host binary](#host-functions-and-host-binaries).
 2. The kind documents in the files `--kind` (`-k`) names, and in the files the `kinds` key of [the configuration file](/reference/config/) lists. Repeat `--kind` for several kind files.
 3. The kind documents among the inputs, the paths before the `--trusted` paths: a kind file in a directory argument, or a kind document in the same file as the policies, separated by `---`.
 
 - One run can hold documents of several kinds. Each document is checked, compiled and evaluated against its own kind.
+- A module without a kind needs no kind file. It's checked once, on its own, and is part of every kind's bundle.
 - A kind file named with `--kind` contributes only its kind documents. Its other documents count only when the file is also among the inputs.
 - The same kind from two sources must be identical, so a kind file both named with `--kind` and found in `.` is fine. A kind document that differs from one in an earlier source, in the order above, is an error at the later one. A `--kind` file that differs from a linked kind fails the command with `doesn't match the kind DeployApproval linked into this binary`, a stale export.
 - The inputs' kind documents are checked like every other document, so `sigil check` reports an error in a kind file too.
@@ -73,6 +74,16 @@ The root policy:
 
 - `eval` needs a root policy; `check`, `fmt` and `test` don't.
 - If the bundle holds exactly one policy, that's the root, so a single-file bundle needs no flag. Otherwise `--policy` (`-p`) names it, and leaving it out is an error that lists the policies found.
+- `--roots KIND` takes the [roots of a kind](/reference/bundles/#roots) together instead of one policy, as a host's [`LoadRoots`](/reference/go-api/#loadroots) does. `check` and `eval` take the flag, and a test file takes a [`roots:`](/reference/test-files/) key. A kind no policy is written against is an error that lists the kinds found:
+
+```text
+$ sigil eval --input release.json --roots Gates
+Error: no policy is written against kind Gates
+
+What you can do
+  • did you mean "Gate"? the bundle's policies are written against: Gate, Grant
+```
+
 - `explain` is the exception: `--policy` also takes a pattern such as `'payments.*'`, and without it `explain` explains every policy in the bundle, one after another.
 - In a pattern, `*` matches any run of characters, dots included. A pattern that matches nothing is an error.
 
@@ -171,11 +182,12 @@ The canonical style:
 | Line ends                                                         | No trailing whitespace; one newline at the end of the file                                                                                                                   |
 | Document header                                                   | Followed by a blank line                                                                                                                                                     |
 | Top-level statement groups                                        | A blank line between groups: `use`s, `param`s, `let`s and `assert`s in policies and modules; `input`s, `fn`s, and the `collect`, `precedence` and `exclusive` lines in kinds |
-| `when` block, invocation, `enum`, `type`, `decision`              | Stands alone, with a blank line around it                                                                                                                                    |
+| `when` block, `match` block, invocation, `enum`, `type`, `decision` | Stands alone, with a blank line around it                                                                                                                                  |
 | `default` and `conflict` in a kind                                | Together, with a blank line around them and none between them                                                                                                                |
 | `decision` body                                                   | `reason:` first, then the payload fields in declaration order, one per line                                                                                                  |
 | Decision constructor with a positional reason                     | The reason labeled and placed first: `deny(reason: soak_too_short)`                                                                                                          |
-| Blank lines inside a `when` body                                  | Only the author's, never more than one in a row                                                                                                                              |
+| Blank lines inside a `when` body or between `match` arms          | Only the author's, never more than one in a row                                                                                                                              |
+| `match` arm                                                       | One per line. A body without braces stays on the arm's line, or on the next line, one level in, when the source broke the line after `=>`                                    |
 | Several documents in one file                                     | One `---` line between each pair, with a blank line on each side; none before the first or after the last                                                                    |
 | Line breaks                                                       | Follow the author, the way `gofmt` does                                                                                                                                      |
 | `and`, `or`, `xor` chain                                          | Breaks only where the source broke next to the operator, always before the operator; continuation lines one level deeper than the statement                                  |
@@ -183,7 +195,7 @@ The canonical style:
 | List, map or argument list whose first item started a new line    | One item per line and a trailing comma                                                                                                                                       |
 | Any other list, map or argument list                              | Joined onto one line                                                                                                                                                         |
 | `when` with a single decision, invocation or assert on one line   | Stays on one line: `when frozen { deny(reason: freeze) }`                                                                                                                    |
-| Quantifier or filter body whose top level is `and`, `or` or `xor` | Gets parentheses: `any r in actor.roles: (r like "sre-*" and release.hotfix)`. They change nothing, since a body extends as far right as possible                            |
+| Quantifier, filter or collect body whose top level is `and`, `or` or `xor` | Gets parentheses: `any r in actor.roles: (r like "sre-*" and release.hotfix)`. They change nothing, since a body extends as far right as possible                            |
 | Other parentheses                                                 | Neither added nor removed                                                                                                                                                    |
 | Literals                                                          | Keep their source text, so a raw string stays raw                                                                                                                            |
 | Comment on the same line as code                                  | Stays there                                                                                                                                                                  |
@@ -279,6 +291,7 @@ sigil check [PATH...] [flags]
 | `--require` | none | Policy every root must invoke unconditionally. Repeatable |
 | `--trusted` | none | File or directory read as trusted, as `policy.Trusted` reads a source: no other document may define a name it defines, and the `--require` policies must come from it. Repeatable |
 | `-p`, `--policy` | every policy | Name or pattern of the policies to check, with what they use; the roots for `--require`. Repeatable |
+| `--roots` | none | Kind whose policies are checked, with what they use, and whose roots are compiled together. Repeatable |
 | `--config` | the nearest [configuration file](/reference/config/#finding-the-file) | File with the [kind files, trusted paths, requirements and lint levels](/reference/config/), in YAML, JSON or TOML by its extension |
 
 - Needs host function signatures from the kind file, not their implementations.
@@ -292,7 +305,7 @@ sigil check [PATH...] [flags]
 `--policy` narrows the check to the policies it matches and every document they use, directly or through the documents they use, trusted ones included:
 
 - Only those policies are compiled, and only the diagnostics and lint findings in those documents are reported, along with a second definition of one of their names. A parse error outside every document counts when it's in one of their files.
-- An error elsewhere in the bundle doesn't stop them from compiling, so `check --policy 'payments.*'` passes while another team's policy is broken. The host's `Load` fails on any error in the bundle, so CI also runs `check` without `--policy`.
+- An error elsewhere in the bundle doesn't stop them from compiling, so `check --policy 'payments.*'` passes while another team's policy is broken. The host's `Load` of one root [checks the same documents](/reference/bundles/#what-a-load-checks), so `check --policy payments.production` passes when `Load(fsys, "payments.production")` loads. One difference remains: text outside every document, such as a header that doesn't parse, fails every load in a host, and `check --policy` reports it only when it's in one of those policies' files. CI runs `check` without `--policy` too, which reports every error in every document.
 - A pattern that matches no policy is an error that lists the policies found:
 
 ```text
@@ -303,6 +316,26 @@ What you can do
   • the bundle defines: deploy.guardrails, deploy.production, payments.production
 ```
 
+`--roots KIND` checks what a host's [`LoadRoots`](/reference/go-api/#loadroots) loads for that kind:
+
+- The scope is every policy written against the kind and every document they use. A module no policy of the kind uses, and the documents of other kinds, are outside it, so `check --roots Gate` passes while a `Grant` policy is broken.
+- The kind's [roots](/reference/bundles/#roots) are compiled together as well as one by one, with their params unbound. This catches what only the union shows.
+- Repeat the flag for several kinds. With `--policy`, the check covers both scopes.
+- A host's `LoadRoots` also needs a value for every root's param, which `check` doesn't know. `sigil eval --roots` and a test file with `roots:` compile the roots with their defaults, as a host without `Params` does.
+
+```text
+$ sigil check --roots Grant
+access/oncall.sigil:3:18: error: unknown name `role`
+  |
+3 | when "oncall" in role {
+  |                  ^^^^
+  = help: did you mean `roles`?
+
+✗ checked 7 files, 1 error
+$ sigil check --roots Gate
+✓ checked 7 files, no problems found
+```
+
 Requirements come from the `require` key of [the configuration file](/reference/config/), one entry per required policy with its trusted paths and roots, or from `--require`, `--trusted` and `--policy`. `--require` replaces `require` for that run. `--trusted` adds to the file's `trusted` and keeps `require`, so on its own it requires nothing. `--policy` keeps `require` and narrows each entry's roots to the policies it matches, so `check --policy 'payments.*'` still requires the guardrails of `payments.production`; an entry whose roots `--policy` leaves out is skipped. The flags:
 
 - `--require` makes the check a host makes with [`policy.Require`](/reference/go-api/#require): every root policy must invoke the named policy unconditionally, through top-level invocations only. Repeat it to require several.
@@ -310,6 +343,7 @@ Requirements come from the `require` key of [the configuration file](/reference/
 - With `--require`, `--trusted` also does what [`policy.From`](/reference/go-api/#from) does: each required policy must be defined below the `--trusted` paths, and everything it imports and invokes resolves there first.
 - A file under a trusted path is read as trusted only, even when a path argument also holds it, so `--trusted deploy/ .` reads `deploy/` once.
 - The policies `--policy` matches are the roots of every `--require`. Without it, the roots are the bundle's policies that no other policy invokes, apart from the required ones.
+- Each root must invoke the required policy itself, with or without `--roots`. That's the check for a host that loads one root per team with `Load`. A host that loads a kind's roots together with `LoadRoots` needs less: there, the requirement holds when any root invokes the policy unconditionally, since every root takes part in every evaluation.
 - A required policy applies to the roots of its own kind. A `--require` name no document defines applies to every root, which then fails for not invoking it; in the configuration file, it's an error at the entry.
 - Trusted documents, from `--trusted` or the configuration file, aren't part of the bundle, so they're never roots.
 
@@ -373,6 +407,7 @@ sigil eval [PATH...] [--input FILE] [flags]
 | `-i`, `--input` | stdin | Input document, JSON or YAML, to evaluate against, or `-` for stdin |
 | `-k`, `--kind` | none | Kind file the inputs don't hold. Repeatable. See [Kinds](#kinds) |
 | `-p`, `--policy` | the bundle's only policy | Name of the policy to evaluate; required when the bundle holds more than one |
+| `--roots` | none | Kind whose [roots](/reference/bundles/#roots) are evaluated together, instead of one policy. Not with `--policy` |
 | `--config` | the nearest [configuration file](/reference/config/#finding-the-file) | File with the [kind files and trusted paths](/reference/config/) to load, in YAML, JSON or TOML by its extension |
 | `--stubs` | none | YAML or JSON file of host function [stubs](/reference/test-files/#stubs), keyed by function name |
 | `--stub` | none | `NAME=VALUE`: the host function `NAME` returns `VALUE`, JSON or YAML, whatever its args. Repeatable |
@@ -382,6 +417,17 @@ sigil eval [PATH...] [--input FILE] [flags]
 - A policy that reaches a host function call needs a [host binary](#host-functions-and-host-binaries) or a stub of the function. `--stub` flags apply after the `--stubs` file, in order, and a later stub of a function replaces an earlier one. A stub replaces a linked function too.
 - A stub that doesn't parse or doesn't fit the kind fails the command before anything is evaluated, with every problem listed, a file's at its line.
 - Only the problems of the policy, the documents it uses and the kind documents stop the evaluation: `payments.production` evaluates while another team's policy in the bundle is broken, which `sigil check` reports.
+- With `--roots`, the result is named `roots:` and the kind, and the trace holds the candidates of every root. Every policy of the kind has to check. `eval` binds no params, so a root's param needs a default; one without fails with `` param `min_soak` of root deploy.soak has no value ``.
+
+```text
+$ sigil eval --input release.json --roots Gate
+roots:Gate: deny(reason: soak_too_short)
+
+trace: 2 candidates
+  * deny(reason: soak_too_short)  deploy/guardrails.sigil:6:3
+      when soak < min_soak
+    approve(reason: platform)     deploy/platform.sigil:6:3
+```
 
 ```text
 $ sigil eval --input owner-deploy.json --policy payments.production deploy_approval.sigil deploy/ payments/
@@ -606,6 +652,7 @@ payments.production: 7 rules from 3 policies and 1 module
 
 - Params show as their bound values. A policy explained on its own, without a policy that invokes it, shows a required param by its name, `approvers = approvers`, since nothing binds it.
 - `let`s stay by name, so a condition reads the way its author wrote it.
+- A rule in a [`match`](/reference/policy-files/#match) arm shows the arm as one of its conditions, `match service.tier { in [standard, internal] }`: the subject, then the arm's pattern and guard. It holds when that arm is the first that fits, so the arms above it aren't repeated.
 
 ::: warning Planned
 `--input`, which would also mark which rules fired and which candidate won, doesn't exist yet; see [explain --input](/project/planned/#explain-input).
@@ -647,6 +694,7 @@ sigil test [PATH...] [flags]
 - A test file couldn't run when its policy, a document the policy uses, or a kind document doesn't check; the diagnostics show under the file. An error in another document doesn't stop it.
 - A case that reaches a host function needs a [host binary](#host-functions-and-host-binaries) or a [stub](/reference/test-files/#stubs) of the function in its test file; the stock binary fails it with the runtime error.
 - A case whose evaluation fails with a runtime error prints `got  a runtime error`, with the error and its help on the lines below.
+- A case that expects an [outcome in order](/reference/test-files/#outcomes-in-order) prints the first position that differs, as `want position 2: ...` and `got  position 2: ...`.
 
 The output follows `go test`. Here the second case expects the wrong reason:
 
@@ -664,7 +712,7 @@ FAIL  payments/production_test.yaml  1 of 3 cases failed
 | Field | Holds |
 | --- | --- |
 | `file` | The test file |
-| `policy` | The policy it tests |
+| `policy` | The policy it tests, or `roots:` and the kind for a file with [`roots`](/reference/test-files/#format) |
 | `error` | Why the file couldn't run: unreadable, invalid, or its policy doesn't compile |
 | `cases` | The cases `--run` selects, in file order |
 | `cases[].name` | The case's name |
@@ -944,6 +992,7 @@ Compares two versions of a kind file, classifies every change by the [compatibil
 - Both files are loaded as `sigil check` loads a kind file. One that doesn't load prints its diagnostics, as `check` does, and nothing is compared.
 - Changes are found on the kind, not on its text, so comments and layout never count. Order counts only where the [canonical form](/reference/kind-files/#canonical-form) prints it: reordering an enum's values is a compatible change.
 - A rename is a removal and an addition. Nothing guesses that two names mean the same thing.
+- Opening a reason list with `any` is compatible. Closing one is breaking, since policies may construct the decision with reasons of their own. While a list is open, a reason the kind stops declaring, or starts to declare and rank, is a change in behavior; see [Versioning](/reference/kind-files/#versioning).
 - Every line names the new file, the one to fix.
 
 | Class | Means | Printed as |
@@ -1014,7 +1063,7 @@ Each change has:
 | `change` | `added`, `removed`, `changed`, `reordered`, or `ambiguous` for an enum value a bare name can no longer resolve |
 | `class` | `compatible`, `breaking` or `behavior` |
 | `covered` | Whether `accepts` covers a breaking or behavior change |
-| `path` | What changed, as the kind file spells it: `input region`, `enum Tier value batch`, `type Release field soak`, `fn split`, `decision deny reason no_release`, `decision approve field bake`, `collect`, `precedence`, `precedence deny`, `exclusive approve, deny`, `default`, `conflict` or `kind`. A reorder names the list: `enum Tier values`, `type Release fields`, `decision deny reasons`, `decision approve fields`, `enums`, `types`, `inputs`, `functions`, `decisions` or `exclusive` |
+| `path` | What changed, as the kind file spells it: `input region`, `enum Tier value batch`, `type Release field soak`, `fn split`, `decision deny reason no_release`, `decision route reason any` for a reason list opened or closed, `decision approve field bake`, `collect`, `precedence`, `precedence deny`, `exclusive approve, deny`, `default`, `conflict` or `kind`. A reorder names the list: `enum Tier values`, `type Release fields`, `decision deny reasons`, `decision approve fields`, `enums`, `types`, `inputs`, `functions`, `decisions` or `exclusive` |
 | `old`, `new` | The declaration as each kind file writes it, on one line; left out where that kind doesn't declare it |
 | `message` | What changed |
 | `help` | For a breaking or behavior change, why it breaks, then the fix unless it's covered |
@@ -1062,7 +1111,7 @@ What the file declares, for the running example's `DeployApproval`:
 | the `input`s | `type Input struct`, one field per input; `NewKind`'s type parameter |
 | `decision approve { ... }` | `type ApproveData struct`, its payload, with defaults in the tags: `policy:"bake,default=1h"` |
 | the decisions | `var Deny`, `Review`, `Approve`: `policy.Decision` handles |
-| the reasons | `var DenyNoRuleMatched`, `ApprovePaymentsSre`, ...: `policy.Outcome` handles, `<Decision><Reason>` |
+| the reasons | `var DenyNoRuleMatched`, `ApprovePaymentsSre`, ...: `policy.Outcome` handles, `<Decision><Reason>`, for the reasons the kind declares. An [open decision](/reference/kind-files/#open-reason-lists) passes `policy.AnyReason` to `NewDecision`, and the reasons policies declare get no handle |
 | the `fn`s | `type Funcs struct`, one `func(...) (T, error)` field per function. Only when the kind declares one |
 | the kind | `func NewKind(funcs Funcs, opts ...policy.Option) *policy.Kind[Input]`, without `funcs` when the kind declares no function |
 
@@ -1181,7 +1230,7 @@ Completion works in a document that doesn't parse, as it's being typed.
 | Inside `use path.{` | The pub lets of `path` the import doesn't list yet |
 | After `param name:` | The built-in types, `list`, `map`, and the kind's struct types and enums |
 | After a param's default and `,` | `min`, `max` |
-| An operand | Inputs, lets, imported lets, params, quantifier and filter variables, host functions with their signatures, enum values, enums, imported modules, `any`, `all`, `filter`, `not`, `present`, `true`, `false`; in an assert, the decisions and `outcome` |
+| An operand | Inputs, lets, imported lets, params, quantifier, filter and collect variables, host functions with their signatures, enum values, enums, imported modules, `any`, `all`, `filter`, `collect`, `not`, `present`, `true`, `false`; in an assert, the decisions and `outcome` |
 | An operand of a known type | The same, with what has that type first: names, the fields of inputs and variables such as `service.name`, enum values, `true` and `false`, and a literal: a duration, `""`, `[]` or `{}`. The best match is preselected |
 | A param's default or bound, an invoked policy's argument | The literals and enum values of the param's type, or `true` and `false`; these are constants |
 | After a number, where a duration is expected | The number with each unit: `24d`, `24h`, `24m`, `24s`, `24ms` |
@@ -1190,11 +1239,11 @@ Completion works in a document that doesn't parse, as it's being typed.
 | After `Enum.` | The enum's values |
 | After `module.` | The module's pub lets |
 | After `outcome.` | The decisions, whose candidates it reads |
-| After `outcome.d.`, `d.` | The decision's reasons |
+| After `outcome.d.`, `d.` | The decision's reasons, and for an [open decision](/reference/kind-files/#open-reason-lists) the reasons the file's own rules give it |
 | After a candidate variable and `.` | The decision's payload fields and `reason` |
 | After an operand | The operators its type takes, by the table below; every keyword operator when its type isn't known |
 | Inside `decision(` or after `,` | `reason` and the payload fields not given yet, those without a default first |
-| After `reason:` | The decision's reasons |
+| After `reason:` | The decision's reasons, and for an open decision the reasons the file's other rules give it, so a second rule spells a reason the same way |
 | Inside `policy(` or after `,` | The invoked policy's params not given yet, required ones first |
 
 Nothing completes inside a comment or a string, or where a name is being declared.
@@ -1243,7 +1292,8 @@ When the editor's completion takes snippets, these completions insert one. Every
 | `let`, `pub let` | `let name = true`, with a name nothing binds yet |
 | `param` | `param name: string`, with a name nothing binds yet |
 | `any`, `all`, `filter` | `any x in list: true`, with a variable nothing binds yet and the nearest list in scope |
-| A decision constructor | The constructor with its first reason, or its only one, and every payload field without a default set to its type's zero value, leaving out a field whose type has no literal, such as an optional, like `review(reason: service_owner, approvers: [])`; after `reason: `, completion offers the other reasons |
+| `collect` | `collect x in list: x`, with the same variable and list |
+| A decision constructor | The constructor with its first reason, or its only one, and every payload field without a default set to its type's zero value, leaving out a field whose type has no literal, such as an optional, like `review(reason: service_owner, approvers: [])`; after `reason: `, completion offers the other reasons. The reason of an open decision is a placeholder to type over: its first declared reason, or the word `reason` |
 | An imported policy | The invocation with every param without a default set to its type's zero value |
 | A host function | The call with each argument set to its type's zero value, like `split("", "")` |
 | A duration, string, list or map literal | `1h`, with the number and the unit as placeholders, `""`, `[]` or `{}`, with the cursor inside |
@@ -1271,6 +1321,7 @@ The server offers quick fixes for the diagnostics it published:
 | A reason written as a string or qualified, such as `reason: "not_eligible"` | Write it as the bare name |
 | A reason passed without its label, such as `deny(not_eligible)` | Write `reason: not_eligible`, or the reason closest to it |
 | A reason the decision doesn't declare, with none close to it | Change it to each reason the decision declares |
+| A reason the [`similar-reason`](/reference/lints/#similar-reason) lint reports | Replace it with the reason it's one edit away from |
 | A constructor that leaves out a payload field without a default | Add the field with its type's zero value, such as `approvers: []`, after the last argument |
 
 Each diagnostic carries its fixes in its `data`, so asking for them doesn't check the document again. A fix applies only while the document still holds the lines it was worked out from, so after an edit a fix of a different construct at the same place isn't offered.
@@ -1288,12 +1339,12 @@ The server shows the type of each name declared without one, after the name: a l
 | An imported let, selective or `module.let` | `pub let name: type` and where it comes from | The let in the other document |
 | A decision constructor, or a decision in an assert | The decision's declaration: reasons and payload fields with types and defaults | The decision in the kind document |
 | A constructor's `reason:` or payload field | The field, with its type and default | The field in the kind document |
-| A reason | The reason and its decision's declaration | The reason in the kind document |
+| A reason | The reason and its decision's declaration | The reason in the kind document, or for a reason a policy declares the `any` that opens the list |
 | An invocation's argument | The param with its type, default and bounds | The param in the invoked policy |
 | An input, a field after `.` | The name and its type, with the struct type's or enum's declaration | The declaration in the kind document |
 | A host function | Its signature | The `fn` in the kind document |
 | An enum value or enum | The enum's declaration | The value or enum in the kind document |
-| A let, param, quantifier or filter variable | The name and its type | Its declaration |
+| A let, param, quantifier, filter or collect variable | The name and its type | Its declaration |
 
 A kind linked into a host binary has no kind document, so definition finds nothing for its names.
 

@@ -1,0 +1,15 @@
+// Two roots fire decisions of equal rank. They come in the order of the
+// roots' names, not of the documents in the file.
+policy zeta.reviews: Reviews@1
+
+when true {
+  review(reason: security, approvers: ["zeta"])
+}
+
+---
+
+policy alpha.reviews: Reviews@1
+
+when true {
+  review(reason: security, approvers: ["alpha"])
+}

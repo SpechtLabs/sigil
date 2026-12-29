@@ -68,9 +68,32 @@
     _+ @conditional.inner
     "}"))
 
+; A match is a conditional as a whole, and each of its arms is one: the
+; pattern and the guard, and the body.
+(match_statement) @conditional.outer
+
+(match_statement
+  body: (match_body
+    .
+    "{"
+    _+ @conditional.inner
+    "}"))
+
+(match_arm) @conditional.outer
+
+(match_arm
+  pattern: (_) @conditional.inner)
+
+(match_arm
+  guard: (_) @conditional.inner)
+
+(match_arm
+  body: (_) @conditional.inner)
+
 ; Blocks
 [
   (block)
+  (match_body)
   (field_list)
   (decision_body)
   (legacy_reason_list)
@@ -78,6 +101,11 @@
 
 [
   (block
+    .
+    "{"
+    _+ @block.inner
+    "}")
+  (match_body
     .
     "{"
     _+ @block.inner
@@ -99,10 +127,11 @@
     "}")
 ]
 
-; Quantifiers and filters loop over a collection.
+; Quantifiers, filters and collects loop over a collection.
 [
   (quantifier_expression)
   (filter_expression)
+  (collect_expression)
 ] @loop.outer
 
 (quantifier_expression
@@ -111,11 +140,23 @@
 (filter_expression
   body: (_) @loop.inner)
 
-; Calls: decision constructors, policy invocations and host functions.
+(collect_expression
+  body: (_) @loop.inner)
+
+; Calls: decision constructors, policy invocations, host functions and
+; struct values.
 [
   (call)
   (call_expression)
+  (struct_expression)
 ] @call.outer
+
+(struct_expression
+  fields: (struct_fields
+    .
+    "("
+    _+ @call.inner
+    ")"))
 
 (call
   arguments: (call_arguments
@@ -148,6 +189,17 @@
   "," @parameter.outer
   .
   (_) @parameter.inner @parameter.outer)
+
+(struct_fields
+  "," @parameter.outer
+  .
+  (_) @parameter.inner @parameter.outer)
+
+(struct_fields
+  .
+  (_) @parameter.inner @parameter.outer
+  .
+  ","? @parameter.outer)
 
 (arguments
   .
@@ -222,6 +274,16 @@
 (binary_expression
   operator: "matches"
   right: (_) @regex.inner
+  (#offset! @regex.inner 0 1 0 -1))
+
+; An arm's pattern after `matches` is one too.
+(match_arm
+  operator: "matches"
+  pattern: (_) @regex.outer)
+
+(match_arm
+  operator: "matches"
+  pattern: (_) @regex.inner
   (#offset! @regex.inner 0 1 0 -1))
 
 [

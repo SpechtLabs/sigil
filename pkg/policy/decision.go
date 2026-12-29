@@ -23,6 +23,16 @@ import (
 //	type AuditorData struct{}
 type None struct{}
 
+// AnyReason, passed to [NewDecision] among a decision's reasons, makes
+// the decision open: a policy may construct it with the declared reasons
+// or with any other name, `reason: no_rule_matched | any` in a kind
+// file.
+//
+//	var Route = policy.NewDecision[RouteData]("route", "no_rule_matched", policy.AnyReason)
+//
+// `any` is a keyword of the language, so no reason can be called that.
+const AnyReason = kind.OpenReason
+
 // Decision is a typed handle for one of a kind's decisions: its name, the
 // reasons policies may construct it with, and the payload struct as the
 // type parameter T. Declare one per decision with [NewDecision], pass them
@@ -47,6 +57,7 @@ type None struct{}
 type Decision[T any] struct {
 	name    string
 	reasons []string
+	open    bool
 }
 
 // NewDecision declares the decision called name, with payload struct T
@@ -55,8 +66,26 @@ type Decision[T any] struct {
 // the payload struct. NewDecision copies reasons.
 //
 //	var Approve = policy.NewDecision[ApproveData]("approve", "release_manager", "payments_sre")
+//
+// With [AnyReason] among the reasons the decision is open: a policy may
+// also construct it with a reason of its own, and using a reason is what
+// declares it. An open decision suits a host that only records the
+// reason, such as a router that writes it to a trace. The host reads it
+// as a string, from [Result.Reason] or [Entry.Reason]. The reasons listed
+// next to AnyReason are still declared: only they can be ranked, made the
+// default or the conflict outcome, or named in an exclusive set.
+//
+//	var Route = policy.NewDecision[RouteData]("route", "no_rule_matched", policy.AnyReason)
 func NewDecision[T any](name string, reasons ...string) Decision[T] {
-	return Decision[T]{name: name, reasons: append([]string{}, reasons...)}
+	d := Decision[T]{name: name, reasons: make([]string, 0, len(reasons))}
+	for _, r := range reasons {
+		if r == AnyReason {
+			d.open = true
+			continue
+		}
+		d.reasons = append(d.reasons, r)
+	}
+	return d
 }
 
 // DecisionRef is any [Decision], whatever its payload type. It exists so
@@ -104,20 +133,54 @@ type Matched[T any] struct {
 func (d Decision[T]) Name() string { return d.name }
 
 // Reasons returns the reasons the decision declares, in declaration
-// order. The slice is a copy.
+// order, without [AnyReason]. The slice is a copy.
 func (d Decision[T]) Reasons() []string { return append([]string{}, d.reasons...) }
 
-// Reason returns the [Outcome] handle for one of the decision's reasons.
-// It panics when the decision doesn't declare name, naming the nearest
-// declared reason, so a misspelled reason stops the program where the
-// handle is declared, like [NewKind], instead of compiling into a
+// Open reports whether the decision was declared with [AnyReason], so
+// that policies may construct it with reasons it doesn't declare.
+func (d Decision[T]) Open() bool { return d.open }
+
+// Reason returns the [Outcome] handle for one of the decision's declared
+// reasons. It panics when the decision doesn't declare name, naming the
+// nearest declared reason, so a misspelled reason stops the program where
+// the handle is declared, like [NewKind], instead of compiling into a
 // comparison no result ever satisfies. Declare the handles at package
 // level, next to the decision:
 //
 //	var NoRuleMatched = Deny.Reason("no_rule_matched")
+//
+// That holds for an open decision too: Reason only knows the reasons the
+// decision declares. [Decision.OpenReason] names one a policy declares.
 func (d Decision[T]) Reason(name string) Outcome {
 	if !slices.Contains(d.reasons, name) {
-		panic(undeclaredReason(d.name, name, d.reasons)) //nolint:nopanic // a misspelled reason is a programming error, caught at init like NewKind's
+		panic(undeclaredReason(d.name, name, d.reasons, d.open)) //nolint:nopanic // a misspelled reason is a programming error, caught at init like NewKind's
+	}
+	return Outcome{decision: d.name, reason: name}
+}
+
+// OpenReason returns the [Outcome] handle for a reason of an open
+// decision that the decision doesn't have to declare: one a policy
+// declares by using it. It is for code that knows a policy's reasons,
+// such as a test that compares [Result.Why], or a trusted policy built
+// with package build:
+//
+//	b.Decide(Route.OpenReason("must_not_be_stored"), build.Arg("target", target))
+//
+// Nothing checks the name against a list, so a misspelled one compiles
+// into a comparison no result satisfies. Prefer [Decision.Reason] for the
+// reasons the decision declares. A kind's options name only declared
+// reasons: [NewKind] rejects the handle of an undeclared one in
+// [WithDefault], [WithConflict], [WithReasonPrecedence] and
+// [WithExclusive].
+//
+// OpenReason panics when the decision isn't open, and when name isn't a
+// plain identifier, which is all a policy can write.
+func (d Decision[T]) OpenReason(name string) Outcome {
+	switch {
+	case !d.open:
+		panic(fmt.Sprintf("policy: decision %s isn't open, so it has no reason beyond the ones it declares (declare it with policy.AnyReason, or use Reason)", d.name)) //nolint:nopanic // a programming error, caught at init like Reason's
+	case !(&kind.Decision{Open: true}).TakesReason(name):
+		panic(fmt.Sprintf("policy: decision %s: %q can't be a reason (a reason is a plain identifier, not a keyword)", d.name, name)) //nolint:nopanic // a programming error, caught at init like Reason's
 	}
 	return Outcome{decision: d.name, reason: name}
 }
@@ -186,7 +249,7 @@ func (o Outcome) Is(res *Result) bool {
 
 // ref implements DecisionRef.
 func (d Decision[T]) ref() gokind.Decision {
-	return gokind.Decision{Name: d.name, Payload: reflect.TypeFor[T](), Reasons: d.reasons}
+	return gokind.Decision{Name: d.name, Payload: reflect.TypeFor[T](), Reasons: d.reasons, Open: d.open}
 }
 
 func (d Decision[T]) outcome() kind.Outcome { return kind.Outcome{Decision: d.name} }
@@ -195,8 +258,14 @@ func (o Outcome) outcome() kind.Outcome { return kind.Outcome{Decision: o.decisi
 
 // undeclaredReason is Reason's panic message, with the hint the policy
 // checker gives for the same typo in a constructor.
-func undeclaredReason(decision, name string, reasons []string) string {
+func undeclaredReason(decision, name string, reasons []string, open bool) string {
 	help := fmt.Sprintf("%s declares: %s", decision, strings.Join(reasons, ", "))
+	if open {
+		help += "; OpenReason names a reason a policy declares"
+		if len(reasons) == 0 {
+			help = decision + " declares none; OpenReason names a reason a policy declares"
+		}
+	}
 	if closest, ok := diag.Nearest(name, reasons); ok {
 		help = fmt.Sprintf("did you mean %q? %s", closest, help)
 	}

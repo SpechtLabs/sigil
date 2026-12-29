@@ -263,6 +263,43 @@ func TestValidate(t *testing.T) {
 			want: []string{`precedence approve: names "release_manager" twice`}},
 		{name: "ranking leaves a reason out", mutate: func(k *kind.Kind) { k.Decisions[2].Ranked = []string{"release_manager"} },
 			want: []string{`precedence approve: doesn't name reason "payments_sre"`, `precedence approve: doesn't name reason "open"`}, help: "list every reason exactly once, highest first"},
+
+		// An open decision takes reasons that policies declare, and may
+		// declare none of its own. The kind itself names only declared
+		// reasons.
+		{name: "open decision with declared reasons", mutate: func(k *kind.Kind) { k.Decisions[2].Open = true }},
+		{name: "open decision without declared reasons", mutate: func(k *kind.Kind) { k.Decisions[2].Reasons, k.Decisions[2].Open = nil, true }},
+		{name: "open decision whose lone declared reason is spelled like a type", mutate: func(k *kind.Kind) {
+			k.Decisions[1].Reasons, k.Decisions[1].Open = []string{"Tier"}, true
+		}},
+		{name: "any as a declared reason", mutate: func(k *kind.Kind) { k.Decisions[2].Reasons = append(k.Decisions[2].Reasons, "any") },
+			want: []string{`decision approve: invalid reason "any"`}, help: "a reason is a plain identifier, not a keyword"},
+		{name: "ranked reasons of an open decision", mutate: func(k *kind.Kind) {
+			k.Decisions[2].Open, k.Decisions[2].Ranked = true, []string{"release_manager", "payments_sre", "open"}
+		}},
+		{name: "ranking of an open decision names an undeclared reason", mutate: func(k *kind.Kind) {
+			k.Decisions[2].Open, k.Decisions[2].Ranked = true, []string{"release_manager", "lgtm", "payments_sre", "open"}
+		},
+			want: []string{`precedence approve: names undeclared reason "lgtm"`}, help: "a scoped precedence ranks the decision's declared reasons; a reason a policy declares ranks below all of them"},
+		{name: "ranking of an open decision leaves a declared reason out", mutate: func(k *kind.Kind) {
+			k.Decisions[2].Open, k.Decisions[2].Ranked = true, []string{"release_manager", "payments_sre"}
+		},
+			want: []string{`precedence approve: doesn't name reason "open"`}},
+		{name: "exclusive names an undeclared reason of an open decision", mutate: func(k *kind.Kind) {
+			k.Decisions[2].Open = true
+			k.Exclusive = [][]kind.Outcome{{{Decision: "review"}, {Decision: "approve", Reason: "lgtm"}}}
+		},
+			want: []string{`exclusive: decision approve has no reason "lgtm"`}, help: "a kind names only the reasons it declares; declare it, like `reason: release_manager | payments_sre | open | lgtm | any`"},
+		{name: "default with an undeclared reason of an open decision", mutate: func(k *kind.Kind) {
+			k.Decisions[0].Reasons, k.Decisions[0].Open = nil, true
+		},
+			want: []string{`default: decision deny has no reason "no_rule_matched"`}, help: "a kind names only the reasons it declares; declare it, like `reason: no_rule_matched | any`"},
+		{name: "conflict with an undeclared reason of an open decision", mutate: func(k *kind.Kind) {
+			k.Decisions[0].Open = true
+			k.Conflict = &kind.Default{Decision: "deny", Reason: "conflicting-rules"}
+		},
+			want: []string{`conflict: decision deny has no reason "conflicting-rules"`}, help: "a kind names only the reasons it declares; declare it, like `reason: not_eligible | soak_too_short | no_rule_matched | any`"},
+
 		{name: "exclusive decisions", mutate: func(k *kind.Kind) { k.Exclusive = [][]kind.Outcome{{{Decision: "review"}, {Decision: "approve"}}} }},
 		{name: "exclusive reasons", mutate: func(k *kind.Kind) {
 			k.Exclusive = [][]kind.Outcome{{{Decision: "approve", Reason: "release_manager"}, {Decision: "approve", Reason: "payments_sre"}, {Decision: "deny"}}}

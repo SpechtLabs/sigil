@@ -13,8 +13,8 @@ import (
 )
 
 // TestScope checks what a scope covers: the diagnostics it keeps, the
-// policies in it, and that its bundle compiles a policy an error in an
-// unrelated document would stop.
+// policies in it, and that its bundle compiles a policy whatever is wrong
+// in a document the policy doesn't use.
 func TestScope(t *testing.T) {
 	dir := t.TempDir()
 	files := map[string]string{
@@ -48,7 +48,7 @@ func TestScope(t *testing.T) {
 		keep     []string // the files of the kept diagnostics, by base name, each once
 		compiles bool     // whether access.main compiles in the scope's bundle
 	}{
-		{name: "every document", policies: []string{"access.broken", "access.dangling", "access.main", "access.mixed"}, keep: []string{"broken.sigil", "dangling.sigil", "mixed.sigil", "other.sigil"}},
+		{name: "every document", policies: []string{"access.broken", "access.dangling", "access.main", "access.mixed"}, keep: []string{"broken.sigil", "dangling.sigil", "mixed.sigil", "other.sigil"}, compiles: true},
 		{name: "a policy and what it uses", selected: []string{"access.main", "access.main"}, policies: []string{"access.main"}, keep: []string{"other.sigil"}, compiles: true},
 		{name: "a use of a name nobody defines", selected: []string{"access.dangling"}, policies: []string{"access.dangling"}, keep: []string{"dangling.sigil", "other.sigil"}},
 		{name: "an unrelated policy", selected: []string{"access.broken"}, policies: []string{"access.broken"}, keep: []string{"broken.sigil", "other.sigil"}},

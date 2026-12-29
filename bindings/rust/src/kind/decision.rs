@@ -5,6 +5,7 @@
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
+use super::is_plain_ident;
 use super::ty::Type;
 use crate::error::Error;
 use crate::types::EvalResult;
@@ -17,6 +18,21 @@ pub struct ResultShape {
     /// A collecting kind with precedence: its outcome is the top rank.
     pub ranked: bool,
 }
+
+/// Among the reasons of [`Decision::new`], makes the decision open: a policy
+/// may construct it with the declared reasons or with any other name,
+/// `reason: no_rule_matched | any` in a kind file.
+///
+/// ```
+/// use sigil::kind::{ANY_REASON, Decision};
+///
+/// let route = Decision::new("route", ["no_rule_matched", ANY_REASON]);
+/// assert!(route.is_open());
+/// assert_eq!(route.reasons(), ["no_rule_matched"]);
+/// ```
+///
+/// `any` is a keyword of the language, so no reason can be called that.
+pub const ANY_REASON: &str = "any";
 
 /// A decision: its name, its reasons and its payload fields. Declare one with
 /// [`Decision::new`].
@@ -32,6 +48,8 @@ pub struct ResultShape {
 pub struct Decision {
     pub(crate) name: String,
     pub(crate) reasons: Vec<String>,
+    /// Declared with [`ANY_REASON`]: a policy may give a reason of its own.
+    pub(crate) open: bool,
     pub(crate) fields: Vec<Field>,
 }
 
@@ -73,9 +91,35 @@ pub enum OutcomeRef {
 }
 
 impl Decision {
-    /// A decision with its reasons, in declaration order.
+    /// A decision with its reasons, in declaration order. A rule names one of
+    /// them, and any other name is a compile error.
+    ///
+    /// With [`ANY_REASON`] among the reasons, wherever it stands, the decision
+    /// is open: a policy may also construct it with a reason of its own, and
+    /// using a reason is what declares it. The reasons listed next to it are
+    /// still declared, and only they can be ranked, made the default or the
+    /// conflict outcome, or named in an exclusive set.
+    ///
+    /// ```
+    /// use sigil::kind::{ANY_REASON, Decision, Type};
+    ///
+    /// let block = Decision::new("block", [ANY_REASON]);
+    /// let route = Decision::new("route", ["pinned", "no_rule_matched", ANY_REASON]).field("target", Type::string());
+    /// assert!(block.is_open() && block.reasons().is_empty());
+    /// assert_eq!(route.reasons(), ["pinned", "no_rule_matched"]);
+    /// ```
     pub fn new<R: Into<String>>(name: impl Into<String>, reasons: impl IntoIterator<Item = R>) -> Self {
-        Self { name: name.into(), reasons: reasons.into_iter().map(Into::into).collect(), fields: Vec::new() }
+        let mut open = false;
+        let reasons = reasons
+            .into_iter()
+            .map(Into::into)
+            .filter(|r| {
+                let any = r == ANY_REASON;
+                open |= any;
+                !any
+            })
+            .collect();
+        Self { name: name.into(), reasons, open, fields: Vec::new() }
     }
 
     /// A payload field without a default: every rule must give it.
@@ -95,15 +139,25 @@ impl Decision {
         &self.name
     }
 
+    /// The reasons the decision declares, in declaration order, without
+    /// [`ANY_REASON`].
     pub fn reasons(&self) -> &[String] {
         &self.reasons
+    }
+
+    /// Whether the decision was declared with [`ANY_REASON`], so that policies
+    /// may construct it with reasons it doesn't declare.
+    pub fn is_open(&self) -> bool {
+        self.open
     }
 
     pub fn fields(&self) -> &[Field] {
         &self.fields
     }
 
-    /// One of the decision's reasons, as a handle.
+    /// One of the decision's declared reasons, as a handle. That holds for an
+    /// open decision too: [`Decision::open_reason`] names a reason a policy
+    /// declares.
     ///
     /// # Panics
     ///
@@ -123,10 +177,92 @@ impl Decision {
         if !self.reasons.iter().any(|r| r == name) {
             return Err(Error::sigil(
                 format!("decision {} has no reason {name:?}", self.name),
-                format!("{}{} declares: {}", did_you_mean(name, &self.reasons), self.name, self.reasons.join(", ")),
+                format!("{}{}", did_you_mean(name, &self.reasons), self.declares()),
             ));
         }
         Ok(Outcome { decision: self.name.clone(), reason: name.to_string() })
+    }
+
+    /// A reason of an open decision that the decision doesn't have to declare,
+    /// as a handle: one a policy declares by using it. It's for code that
+    /// knows a policy's reasons, such as a test that checks a result with
+    /// [`Outcome::is`].
+    ///
+    /// Nothing checks the name against a list, so a misspelled one compiles
+    /// into a comparison no result satisfies. Prefer [`Decision::reason`] for
+    /// the reasons the decision declares. A kind names only declared reasons:
+    /// [`crate::KindBuilder::build`] rejects the handle of an undeclared one
+    /// as the default, the conflict outcome, in a reason ranking and in an
+    /// exclusive set.
+    ///
+    /// ```
+    /// use sigil::kind::{ANY_REASON, Decision};
+    ///
+    /// let route = Decision::new("route", ["no_rule_matched", ANY_REASON]);
+    /// assert_eq!(route.open_reason("fill_bedrock_quota").to_string(), "route.fill_bedrock_quota");
+    /// ```
+    ///
+    /// # Panics
+    ///
+    /// When the decision isn't open, and when the name isn't a plain
+    /// identifier, which is all a policy can write. Use
+    /// [`Decision::try_open_reason`] to handle it.
+    #[track_caller]
+    pub fn open_reason(&self, name: &str) -> Outcome {
+        match self.try_open_reason(name) {
+            Ok(outcome) => outcome,
+            Err(err) => panic!("{err}"),
+        }
+    }
+
+    /// [`Decision::open_reason`] that reports a closed decision, or a name
+    /// that can't be a reason.
+    pub fn try_open_reason(&self, name: &str) -> Result<Outcome, Error> {
+        if !self.open {
+            return Err(Error::sigil(
+                format!("decision {} isn't open, so it has no reason beyond the ones it declares", self.name),
+                "declare it with ANY_REASON, or use reason",
+            ));
+        }
+        if !is_plain_ident(name) {
+            return Err(Error::sigil(
+                format!("decision {}: {name:?} can't be a reason", self.name),
+                "a reason is a plain identifier, not a keyword",
+            ));
+        }
+        Ok(Outcome { decision: self.name.clone(), reason: name.to_string() })
+    }
+
+    /// The reason list as a kind file writes it after `reason:`: `a | b`,
+    /// `a | any` or `any`.
+    pub(crate) fn reason_list(&self) -> String {
+        let mut list: Vec<&str> = self.reasons.iter().map(String::as_str).collect();
+        if self.open {
+            list.push(ANY_REASON);
+        }
+        list.join(" | ")
+    }
+
+    /// Which reasons a handle can name, for the help of an error about one.
+    fn declares(&self) -> String {
+        match (self.open, self.reasons.is_empty()) {
+            (false, _) => format!("{} declares: {}", self.name, self.reasons.join(", ")),
+            (true, true) => format!("{} declares none; open_reason names a reason a policy declares", self.name),
+            (true, false) => {
+                format!("{} declares: {}; open_reason names a reason a policy declares", self.name, self.reasons.join(", "))
+            }
+        }
+    }
+
+    /// The help for a reason the kind itself names without declaring it on an
+    /// open decision: the reason list with this one added.
+    pub(crate) fn undeclared(&self, reason: &str) -> String {
+        let mut list: Vec<&str> = self.reasons.iter().map(String::as_str).collect();
+        if is_plain_ident(reason) {
+            list.push(reason);
+        }
+        list.push(ANY_REASON);
+        format!("a kind names only the reasons it declares; declare it, like `reason: {}`", list.join(" | "))
     }
 
     /// The payload, when the result's outcome is exactly one entry of this

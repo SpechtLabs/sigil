@@ -1,0 +1,8 @@
+policy deploy.production: DeployApproval@1
+
+param approvers: list<string>
+param tiers: list<Tier> = [standard]
+
+when service.tier in tiers {
+  review(reason: service_owner, approvers: approvers)
+}

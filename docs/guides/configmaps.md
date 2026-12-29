@@ -45,7 +45,7 @@ Keep the kind file out of the ConfigMap. The service defines the kind in Go and 
 
 ## Generate the ConfigMap
 
-Use one key per team. The load still fails as a whole when any document is broken, but separate keys keep each team's changes in its own diff, and let each team own its key through CODEOWNERS on its file. kustomize's `configMapGenerator` turns files into keys, named after the file by default:
+Use one key per team. A document's name decides what it is, not its key, so the keys don't change what loads, but separate keys keep each team's changes in its own diff, and let each team own its key through CODEOWNERS on its file. kustomize's `configMapGenerator` turns files into keys, named after the file by default:
 
 ```yaml title="policies/kustomization.yaml"
 apiVersion: kustomize.config.k8s.io/v1beta1
@@ -181,7 +181,7 @@ var current atomic.Pointer[policy.Policy[Input]]
 res, err := current.Load().Eval(ctx, input)
 ```
 
-Reload with last-known-good semantics. A bundle loads as a whole, so one team's typo fails the reload for every team. Compile the new bundle first, swap only on success, and otherwise keep serving the old policy, log the error and record it in a metric you alert on:
+Reload with last-known-good semantics. A load fails when a document its root reaches is broken, and a header that doesn't parse fails every load; see [What a load checks](/reference/bundles/#what-a-load-checks). Compile the new bundle first, swap only on success, and otherwise keep serving the old policy, log the error and record it in a metric you alert on:
 
 ```go
 func reload(fsys fs.FS) {
@@ -208,11 +208,42 @@ Trigger the reload the way the mounted volume actually changes:
 - **Watch `..data`, not the key.** Kubelet updates a mounted ConfigMap by writing a new timestamped directory and swapping the `..data` symlink to it. The key files themselves never change, so a watcher on `/etc/sigil/payments.sigil` can miss the update. Watch the directory and reload when `..data` is replaced. Polling works too: the [example service](/guides/example-service/) hashes the content of every `.sigil` file it can reach through the links, every 30 seconds by default, and reloads when the hash changes.
 - **Don't use `subPath` mounts.** A ConfigMap mounted with `subPath` never receives updates at all.
 
+A service with several kinds reads the directory once with [`policy.ReadBundle`](/reference/go-api/#readbundle) and loads each kind from it, with a pointer and a gauge per kind. Each kind fails alone, so a broken access policy doesn't hold back a new deploy policy:
+
+```go
+func reload(fsys fs.FS) error {
+	b, err := policy.ReadBundle(fsys)
+	if err != nil {
+		return err // nothing could be read: every kind keeps its last good policy
+	}
+	if err := b.CheckKinds(Deploy.Name(), Access.Name()); err != nil {
+		slog.Error("a document names a kind this service doesn't load", "err", err)
+	}
+	swap(&currentDeploy, "DeployApproval")(Deploy.LoadRoots(b))
+	swap(&currentAccess, "AccessGrant")(Access.LoadRoots(b))
+	return nil
+}
+
+func swap[In any](current *atomic.Pointer[policy.Policy[In]], kind string) func(*policy.Policy[In], error) {
+	return func(p *policy.Policy[In], err error) {
+		if err != nil {
+			slog.Error("policy reload failed, keeping the last good policy", "kind", kind, "err", err)
+			lastReloadSuccessful.WithLabelValues(kind).Set(0)
+			return
+		}
+		current.Store(p)
+		lastReloadSuccessful.WithLabelValues(kind).Set(1)
+	}
+}
+```
+
+[`LoadRoots`](/reference/go-api/#loadroots) compiles every policy of the kind that no other policy invokes, so a team adds a policy by adding a document, with no list of roots in the service.
+
 The example service's `internal/store` package does all of this for several roots at once, with reloads on a signal and on a poll, and reports each bundle's reload health; see [Watch it reload](/guides/example-service/#watch-it-reload).
 
 ## Check in CI what the service will load
 
-The loader fails on any broken document, even one the root never imports, and on any name defined twice, so CI is the place to catch problems. Check the team documents with the same trusted source and the same requirement the host uses, and name the roots:
+A load checks only what its roots reach, so a broken document no root uses sits in the bundle unnoticed until something imports it. CI is the place to catch it: `sigil check` checks every document and every name defined twice. Check the team documents with the same trusted source and the same requirement the host uses, and name the roots:
 
 ```shell
 sigil fmt --check .

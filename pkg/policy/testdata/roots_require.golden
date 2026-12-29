@@ -1,0 +1,9 @@
+== compile the roots of DeployApproval ==
+error: no root of DeployApproval invokes deploy.audit
+  = help: the host requires deploy.audit for every DeployApproval policy, and the roots are deploy.guardrails, payments.production; import it with `use deploy.audit` and invoke it at the top level of one of them
+
+policies.sigil:25:3 (payments.production): error: deploy.freeze must be invoked unconditionally
+   |
+25 |   freeze()
+   |   ^^^^^^^^
+   = help: the host requires deploy.freeze for every DeployApproval policy; move the call to the top level

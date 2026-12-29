@@ -143,6 +143,35 @@ func TestBuildDeploy(t *testing.T) {
 	}
 }
 
+// TestBuildOpenDecision checks that an open decision reaches the model,
+// with and without declared reasons, and prints `any` in the last place.
+func TestBuildOpenDecision(t *testing.T) {
+	o := deploy()
+	o.Decisions[1].Open = true
+	o.Decisions = append(o.Decisions, gokind.Decision{Name: "note", Payload: typeOf[struct{}](), Open: true})
+	k, _, errs := gokind.Build(o)
+	if errs != nil {
+		t.Fatalf("Build() errors:\n%v", errs)
+	}
+	review, note := k.Decisions[1], k.Decision("note")
+	if !review.Open || !note.Open || k.Decisions[0].Open {
+		t.Errorf("Open = %v, %v, %v, want only %s and note open", k.Decisions[0].Open, review.Open, note.Open, review.Name)
+	}
+	if got, want := review.ReasonList(), strings.Join(o.Decisions[1].Reasons, " | ")+" | any"; got != want {
+		t.Errorf("ReasonList() = %q, want %q", got, want)
+	}
+	if !strings.Contains(k.Source(), "decision note {\n  reason: any\n}\n") {
+		t.Errorf("Source() =\n%s\nwant it to declare note with reason: any", k.Source())
+	}
+
+	// A closed decision still needs a reason.
+	o = deploy()
+	o.Decisions = append(o.Decisions, gokind.Decision{Name: "note", Payload: typeOf[struct{}]()})
+	if _, _, errs := gokind.Build(o); len(errs) != 1 || errs[0].Msg != "decision note declares no reasons" {
+		t.Errorf("Build() errors = %v, want one about note's reasons", errs)
+	}
+}
+
 func TestBuild(t *testing.T) {
 	type (
 		Empty      struct{}

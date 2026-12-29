@@ -131,6 +131,22 @@ func accessCommon() *build.ModuleDoc[Request] {
 			build.Get(build.Field(&in.Quotas), build.Field(&in.Service.Class)).Gt(build.Lit(0)),
 		))
 
+		m.Comment("Values built from others.")
+		authors := build.Pub(m, "authors", build.Collect("c", build.Field(&in.Commits), func(c *Commit) build.Expr[string] { return lower(build.Field(&c.Author)) }))
+		build.Pub(m, "self_authored", build.In(build.Field(&in.Actor.Name), authors))
+		build.Pub(m, "guests", build.Collect("r", roles, func(r *string) build.Expr[Person] {
+			return build.Struct[Person](
+				build.Arg("name", build.Field(r)),
+				build.Arg("roles", build.List(build.Lit("guest"), build.Field(r))),
+				build.Arg("level", build.Lit(LevelRead)),
+			)
+		}))
+		build.Pub(m, "pending", build.Struct[Change](
+			build.Arg("id", build.Lit("CHG-0")),
+			build.Arg("window", build.Lit(30*time.Minute)),
+			build.Arg("base", build.Struct[Commit](build.Arg("author", build.Field(&in.Actor.Name)), build.Arg("signed", build.Lit(false)), build.Arg("at", build.Field(&in.Now)))),
+		))
+
 		m.Comment("The change.")
 		build.Pub(m, "signed", build.All("c", build.Field(&in.Commits), func(c *Commit) build.Expr[bool] {
 			return build.And(build.Field(&c.Signed), build.Field(&c.Author).NotEq(build.Lit("")))

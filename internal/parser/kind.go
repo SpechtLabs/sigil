@@ -2,6 +2,7 @@ package parser
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/spechtlabs/sigil/internal/ast"
 	"github.com/spechtlabs/sigil/internal/token"
@@ -246,13 +247,13 @@ func (p *parser) parseDecisionFields(d *ast.DecisionDecl, open token.Token) {
 		}
 		name := p.parseName("a field name or `reason:`")
 		p.expect(token.Colon, field)
-		if name.Name == "reason" {
+		if name.Name == reasonField {
 			if d.ReasonName != nil {
 				p.errorAt(name.Pos(), name.End(), "decision "+d.Name.Name+" declares `reason` twice",
 					"list every reason in one field, like `reason: not_eligible | soak_too_short`")
 			}
 			d.ReasonName = name
-			d.Reasons = p.parseReasons()
+			d.Reasons, d.Open = p.parseReasons()
 			continue
 		}
 		f := &ast.Field{Name: name, Type: p.parseType()}
@@ -269,10 +270,17 @@ func (p *parser) parseDecisionFields(d *ast.DecisionDecl, open token.Token) {
 	}
 }
 
+// reasonField is the name of a decision's reason field, and of the
+// argument a constructor passes its reason with.
+const reasonField = "reason"
+
 // parseReasons parses the values after `reason:`. The reason is an inline
 // list of names, never a type, so a type's syntax gets a hint toward the
 // list; a bare name that happens to be a type is the checker's to reject.
-func (p *parser) parseReasons() []*ast.Ident {
+// The keyword `any` in the last place, or alone, opens the list to
+// reasons that policies declare; it's returned apart from the names, as
+// open, which is nil for a closed list.
+func (p *parser) parseReasons() (reasons []*ast.Ident, open *ast.Ident) {
 	const (
 		shape  = "the reasons are listed inline, like `reason: not_eligible | soak_too_short`"
 		asType = "the reason can't name a type"
@@ -281,17 +289,57 @@ func (p *parser) parseReasons() []*ast.Ident {
 	if start.Kind == token.Question || start.Kind == token.Coalesce {
 		p.errorTok(start, asType, shape)
 	}
-	reasons := p.parseAlternatives("a reason", shape)
+	misplaced := false // a reason follows `any`
+	for more := true; more; {
+		if p.tok.Kind == token.KwAny {
+			open = p.openReasons(open)
+		} else {
+			reasons = append(reasons, p.expectAlternative("a reason", shape))
+			misplaced = misplaced || open != nil
+		}
+		switch p.tok.Kind {
+		case token.Pipe:
+			p.next()
+			continue
+		case token.Comma:
+			p.unexpected("`|` between two values", shape)
+		}
+		more = false
+	}
+	if misplaced {
+		names := make([]string, 0, len(reasons)+1)
+		for _, r := range reasons {
+			names = append(names, r.Name)
+		}
+		// Reported without abandoning the declaration: the list reads
+		// the same with `any` moved, and a dropped decision would only add
+		// errors about every line that names it.
+		p.report(open.Pos(), open.End(), "`any` ends the reason list",
+			fmt.Sprintf("list the declared reasons first: `reason: %s`", strings.Join(append(names, open.Name), " | ")))
+	}
 	switch p.tok.Kind {
 	case token.Lt:
-		if len(reasons) == 1 {
+		if len(reasons) == 1 && open == nil {
 			p.errorAt(start.Pos, p.tok.End, asType, shape)
 		}
 	case token.Assign:
 		p.errorTok(p.tok, "the reason can't have a default",
 			"every constructor names its reason, like `deny(reason: soak_too_short)`")
 	}
-	return reasons
+	return reasons, open
+}
+
+// openReasons consumes the `any` of a reason list, which makes the list
+// open, and returns it. A list takes it once: with open already set, the
+// second is reported and the first kept, and so is the declaration.
+func (p *parser) openReasons(open *ast.Ident) *ast.Ident {
+	tok := p.tok
+	p.next()
+	if open != nil {
+		p.report(tok.Pos, tok.End, "`any` is listed twice", "one `any` opens the list to every other reason; remove this one")
+		return open
+	}
+	return &ast.Ident{Name: tok.Text, Span: span(tok)}
 }
 
 // parseLegacyReasons parses the reason block of the legacy syntax, bare
@@ -317,7 +365,7 @@ func (p *parser) parsePayloadFields() []*ast.Field {
 	var fields []*ast.Field
 	for p.tok.Kind != token.RParen && p.tok.Kind != token.EOF {
 		f := &ast.Field{Name: p.parseName("a field name")}
-		if len(fields) == 0 && f.Name.Name == "reason" {
+		if len(fields) == 0 && f.Name.Name == reasonField {
 			p.errorAt(f.Name.Pos(), f.Name.End(), "the reason isn't a string parameter",
 				"list the reasons inside the braces: `decision deny { reason: not_eligible | soak_too_short }`")
 		}

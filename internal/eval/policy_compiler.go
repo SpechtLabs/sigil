@@ -14,6 +14,7 @@ import (
 	"github.com/spechtlabs/sigil/internal/diag"
 	"github.com/spechtlabs/sigil/internal/gokind"
 	"github.com/spechtlabs/sigil/internal/kind"
+	"github.com/spechtlabs/sigil/internal/token"
 )
 
 // reasonArg is the named argument of a constructor that names the reason.
@@ -67,7 +68,12 @@ type policyCompiler struct {
 	binding *gokind.Binding
 	shared  map[string]*instance // documents imported for their lets, one instance each
 	stack   []string             // the invocation chain being compiled, for cycles
+	// ordinal is which root is being compiled, for a union of roots: its
+	// rules and asserts sort by it before their positions, which are in
+	// different files.
+	ordinal int
 	static  bool
+	union   bool // the roots of a kind are being compiled, not one named root
 }
 
 // CompilePolicy compiles root against k over the binding b, instantiating
@@ -81,7 +87,7 @@ func CompilePolicy(root *Source, k *kind.Kind, b *gokind.Binding, link Linker, o
 	if !ok {
 		return nil, &diag.Error{File: root.File, Msg: "the root must be a policy"}
 	}
-	p := &Policy{kind: k, Name: doc.Name.String(), File: root.File, ranks: map[string]int{}, static: o.Static}
+	p := &Policy{kind: k, Name: doc.Name.String(), File: root.File, Roots: []string{doc.Name.String()}, ranks: map[string]int{}, static: o.Static}
 	pc := &policyCompiler{policy: p, link: link, binding: b, shared: map[string]*instance{}, static: o.Static}
 	err := catch(func() {
 		pc.ranks()
@@ -96,6 +102,60 @@ func CompilePolicy(root *Source, k *kind.Kind, b *gokind.Binding, link Linker, o
 		return nil, err
 	}
 	return p, nil
+}
+
+// Root is one root of [CompileRoots]: a checked policy, and the params
+// the host bound for it.
+type Root struct {
+	Source *Source
+	Params map[string]Value
+}
+
+// CompileRoots compiles the union of roots, called name, as
+// [CompilePolicy] compiles one root: the result evaluates as a policy
+// that invokes each root at its top level, in order, with no arguments,
+// except that no invocation shows on a call chain, so every rule and
+// assert keeps the chain and position it has when its root is compiled
+// alone. Candidates and failing asserts of equal rank sort by their
+// root's place in roots, then by position.
+//
+// A root's param without a default that its Params leave unbound is the
+// error, unless the compile is static. Every root must be a policy.
+func CompileRoots(name string, roots []Root, k *kind.Kind, b *gokind.Binding, link Linker, o Options) (*Policy, *diag.Error) {
+	p := &Policy{kind: k, Name: name, ranks: map[string]int{}, static: o.Static, union: true}
+	pc := &policyCompiler{policy: p, link: link, binding: b, shared: map[string]*instance{}, static: o.Static, union: true}
+	err := catch(func() {
+		pc.ranks()
+		p.root = pc.unionOf(name, roots)
+		p.def = pc.fixedCandidate(k.Default)
+		p.conflict = pc.fixedCandidate(k.Conflict)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return p, nil
+}
+
+// unionOf returns the instance that stands for the union of roots: its
+// body invokes each of them, with no call site.
+func (pc *policyCompiler) unionOf(name string, roots []Root) *instance {
+	p := pc.policy
+	top := &instance{scope: NewScope(pc.binding), imports: map[string]*instance{}, name: name}
+	top.index = p.nframes
+	p.nframes++
+	top.scope.inst = top
+	for i, r := range roots {
+		doc, ok := r.Source.Doc.(*ast.PolicyDoc)
+		if !ok {
+			panic(&diag.Error{File: r.Source.File, Msg: "a root must be a policy"}) //nolint:nopanic // compile errors unwind to catch, which returns them
+		}
+		sub := pc.for_(top)
+		sub.ordinal = i
+		inst := sub.instantiate(r.Source, r.Params, nil, nil, nil)
+		top.body = append(top.body, &node{invoke: &invocation{inst: inst, summary: summarize(inst.body)}})
+		p.Roots = append(p.Roots, doc.Name.String())
+	}
+	return top
 }
 
 // instantiate compiles src as an instance: params bound (given, or
@@ -133,7 +193,7 @@ func (pc *policyCompiler) newInstance(src *Source, name string) *instance {
 func (pc *policyCompiler) for_(inst *instance) *policyCompiler {
 	return &policyCompiler{
 		compiler{info: inst.info, scope: inst.scope},
-		pc.policy, inst, pc.link, pc.binding, pc.shared, pc.stack, pc.static,
+		pc.policy, inst, pc.link, pc.binding, pc.shared, pc.stack, pc.ordinal, pc.static, pc.union,
 	}
 }
 
@@ -202,6 +262,10 @@ func (pc *policyCompiler) params(stmts []ast.Stmt, bound map[string]Value, at *a
 				// Explained on its own: the param stands for itself.
 				pc.scope.Bind(name, reflect.ValueOf(symbol(name)))
 				continue
+			}
+			if pc.union {
+				pc.failf(p, fmt.Sprintf("every policy no other policy invokes is a root, compiled with no arguments; give the param a default, bind it with policy.Params{%q: ...}, or invoke %s from another policy", name, pc.inst.name),
+					"param `%s` of root %s has no value", name, pc.inst.name)
 			}
 			pc.failf(p, fmt.Sprintf("bind it with policy.Params{%q: ...} when compiling, or give it a default", name), "param `%s` has no value", name)
 		}
@@ -287,6 +351,10 @@ func (pc *policyCompiler) nodes(ss []ast.Stmt, conds []*Cond) []*node {
 		switch s := s.(type) {
 		case *ast.WhenStmt:
 			out = append(out, &node{block: pc.when(s, conds)})
+		case *ast.MatchStmt:
+			for _, b := range pc.match(s, conds) {
+				out = append(out, &node{block: b})
+			}
 		case *ast.CallStmt:
 			if name, ok := pc.info.Invocations[s]; ok {
 				out = append(out, &node{invoke: pc.invoke(s, name, conds)})
@@ -308,6 +376,124 @@ func (pc *policyCompiler) when(s *ast.WhenStmt, conds []*Cond) *block {
 	b.body = pc.nodes(s.Body, append(slices.Clip(conds), c))
 	b.summary = summarize(b.body)
 	return b
+}
+
+// match compiles a match into one block per arm. An arm's block holds
+// when no earlier arm's does and its own pattern and guard do, so at most
+// one of the blocks is entered. A frame keeps each block's result, and,
+// for every arm but the first, whether the match is still open there,
+// that is, whether no arm before it held. An arm therefore asks one
+// question about the arms before it, however many there are, without
+// evaluating their patterns again, and a pattern that raises fails the
+// arms after it the same way, since nothing can say whether they were
+// reached.
+func (pc *policyCompiler) match(s *ast.MatchStmt, conds []*Cond) []*block {
+	subject := pc.text(s.Subject)
+	blocks := make([]*block, 0, len(s.Arms))
+	var open *block // holds when no arm before the current one did
+	for _, arm := range s.Arms {
+		c := &Cond{Text: "match " + subject + " { " + pc.armText(arm) + " }", Pos: arm.Pos(), End: armEnd(arm)}
+		b := &block{text: c, id: pc.scope.Cond()}
+		if !pc.static {
+			if len(blocks) > 0 {
+				open = &block{id: pc.scope.Cond(), cond: stillOpen(open, blocks[len(blocks)-1])}
+			}
+			b.cond = armCond(open, pc.armTest(s.Subject, arm))
+		}
+		b.body = pc.nodes(arm.Body, append(slices.Clip(conds), c))
+		b.summary = summarize(b.body)
+		blocks = append(blocks, b)
+	}
+	return blocks
+}
+
+// armTest compiles an arm's own condition: its pattern compared with the
+// subject, and its guard. A wildcard compares nothing, and still
+// evaluates the subject, so a subject that raises fails the match
+// whichever arm comes first.
+func (pc *policyCompiler) armTest(subject ast.Expr, arm *ast.MatchArm) Expr {
+	var test, guard Expr
+	if arm.Test != nil {
+		test = pc.expr(arm.Test)
+	} else {
+		value := pc.expr(subject)
+		test = func(f *Frame) Value {
+			value(f)
+			return reflect.ValueOf(true)
+		}
+	}
+	if arm.Guard == nil {
+		return test
+	}
+	guard = pc.expr(arm.Guard)
+	return func(f *Frame) Value {
+		if !Bool(test(f)) {
+			return reflect.ValueOf(false)
+		}
+		return guard(f)
+	}
+}
+
+// stillOpen returns the condition that a match is open after the arm
+// prev: it was open before prev, which open says and nil means it was,
+// and prev didn't hold.
+func stillOpen(open, prev *block) Expr {
+	return func(f *Frame) Value {
+		return reflect.ValueOf(held(f, open) && !held(f, prev))
+	}
+}
+
+// armCond returns the condition of an arm: the match is still open at
+// it, which open says and nil means it is, and own, the arm's own
+// condition, holds.
+func armCond(open *block, own Expr) Expr {
+	return func(f *Frame) Value {
+		if !held(f, open) {
+			return reflect.ValueOf(false)
+		}
+		return own(f)
+	}
+}
+
+// held reports whether b's condition held in f, raising the runtime
+// error it raised. A nil block holds.
+func held(f *Frame, b *block) bool {
+	if b == nil {
+		return true
+	}
+	ok, err := f.cond(b)
+	if err != nil {
+		panic(err) //nolint:nopanic // a runtime error unwinds to the asking block's own memo, which keeps it
+	}
+	return ok
+}
+
+// armText is an arm's pattern and guard as written, for explain.
+func (pc *policyCompiler) armText(arm *ast.MatchArm) string {
+	text := ""
+	switch {
+	case arm.Wild != nil:
+		text = arm.Wild.Name
+	case arm.Bare:
+		text = pc.text(arm.Pattern)
+	case arm.Test != nil:
+		text = arm.Test.Op.String() + " " + pc.text(arm.Pattern)
+	}
+	if arm.Guard != nil {
+		text += " if " + pc.text(arm.Guard)
+	}
+	return text
+}
+
+// armEnd is the end of an arm's pattern and guard, where its `=>` follows.
+func armEnd(arm *ast.MatchArm) token.Pos {
+	switch {
+	case arm.Guard != nil:
+		return arm.Guard.End()
+	case arm.Wild != nil:
+		return arm.Wild.End()
+	}
+	return arm.Pattern.End()
 }
 
 // invoke compiles a policy invocation: the arguments are evaluated now,
@@ -515,7 +701,7 @@ func (pc *policyCompiler) constructor(s *ast.CallStmt, conds []*Cond) *Rule {
 	}
 	r := &Rule{
 		Decision: d, Reason: reason.Name, Policy: pc.inst.name, File: pc.inst.file, Chain: pc.inst.chain,
-		Conds: conds, Pos: s.Pos(), End: s.End(), rank: pc.policy.ranks[d.Name], rrank: d.ReasonRank(reason.Name),
+		Conds: conds, Pos: s.Pos(), End: s.End(), rank: pc.policy.ranks[d.Name], rrank: d.ReasonRank(reason.Name), root: pc.ordinal,
 	}
 	pc.payloadType(r)
 	given := map[string]Expr{}
@@ -538,7 +724,7 @@ func (pc *policyCompiler) constructor(s *ast.CallStmt, conds []*Cond) *Rule {
 func (pc *policyCompiler) assert(s *ast.AssertStmt, conds []*Cond) *Assert {
 	a := &Assert{
 		cond: pc.exprOrNil(s.Cond), Text: pc.text(s.Cond), Policy: pc.inst.name, File: pc.inst.file, Chain: pc.inst.chain,
-		Conds: conds, Pos: s.Pos(), End: s.End(), ReadsOutcome: readsOutcome(s.Cond),
+		Conds: conds, Pos: s.Pos(), End: s.End(), ReadsOutcome: readsOutcome(s.Cond), root: pc.ordinal,
 	}
 	if s.Reason != nil {
 		a.Reason = s.Reason.Value

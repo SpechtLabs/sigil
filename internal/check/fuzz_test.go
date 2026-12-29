@@ -20,6 +20,8 @@ func FuzzLoadKind(f *testing.F) {
 		"kind K version 1\nenum Reason: a\ndecision d { reason: Reason }\ncollect all",
 		"kind K version 1\nenum Tier: a | b\ndecision d { reason: x  t: Tier = Tier.a }\ncollect all\ndefault d(reason: d.x, t: Tier.c)",
 		"kind K version 1\ndecision d(n: int = 1) { a b }\ncollect one\nprecedence d\ndefault d(a, n: 2)",
+		"kind K version 1\ndecision d { reason: a | b | any  n: int = 1 }\ndecision e { reason: any }\ncollect one\nprecedence e > d\nprecedence d: b > a\nexclusive d.a, e\ndefault d(reason: a)",
+		"kind K version 1\ndecision d { reason: any | a }\ncollect all\ndefault d(reason: b)",
 	} {
 		f.Add(src)
 	}
@@ -51,6 +53,8 @@ func FuzzCheckExpr(f *testing.F) {
 	}
 	for _, src := range []string{"true", "[]", "{}", "[[], [1]]", "service.labels[\"x\"]", "release.soak >= 1h", "all x in actor.roles: x != \"admin\"", "filter x in actor.roles: x != \"admin\"", "split(service.name, \"-\")", "present service", "unknown.field", "all r in outcome.review: r.reason == review.service_owner", "filter r in outcome.review: \"a\" in r.approvers", "outcome.review[0]",
 		"service.tier == critical", "standard in service.plans", "[standard, service.tier]", "service.by_tier has {critical: 1}", "service.backup ?? internal", "tier_of(\"x\") != standard", "{standard: [free]}", "service.tier in [\"critical\"]", "critcal == service.tier", "Tier.standard == service.tier", "[Plan.standard, free]", "Tier", "Tier.nope", "Tier?.critical", "Tier(1)", "service.plan == Tier.standard",
+		"collect r in actor.roles: r != \"admin\"", "collect p in service.plans: [p, free]", "collect r in outcome.review: r.approvers", "collect x in service.name: x", "collect actor in actor.roles: actor",
+		"Release(soak: 1h, hotfix: true) == release", "Release(soak: 1h)", "Release(soak: 1h, soak: 2h, hotfix: false)", "Release(1h, true)", "Release(nope: 1)", "Actor(name: \"a\", teams: [], roles: [], regions: []).name", "Service(name: \"s\", tier: standard, plans: [standard], owners: [], labels: {}, by_tier: {critical: 1})", "Nope(a: 1)", "release(soak: 1h)", "split(a: 1)", "service.name in {Release(soak: 1h, hotfix: true).soak: 1}",
 	} {
 		f.Add(src)
 	}

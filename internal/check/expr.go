@@ -71,6 +71,8 @@ func (c *Checker) exprNode(x ast.Expr, env *Env, hint types.Type) types.Type {
 		return c.index(x, env)
 	case *ast.CallExpr:
 		return c.call(x, env)
+	case *ast.StructLit:
+		return c.structLit(x, env)
 	case *ast.QuantExpr:
 		return c.quant(x, env)
 	case *ast.FilterExpr:
@@ -96,6 +98,9 @@ func (c *Checker) ident(x *ast.Ident, env *Env, hint types.Type) types.Type {
 	}
 	if !ok {
 		help := "names come from the kind's inputs, host functions, decisions and enum values, and the document's params, lets and imports"
+		if c.kindless != "" {
+			help = kindlessHelp
+		}
 		if closest, ok := env.Closest(x.Name); ok {
 			help = fmt.Sprintf("did you mean `%s`?", closest)
 		}
@@ -1126,7 +1131,7 @@ func (c *Checker) field(x *ast.SelectorExpr, base types.Type, env *Env) (types.T
 
 // outcomeRef types `decision.reason`, a decision value naming one reason.
 // The operand has to be the decision's bare name, and the reason one the
-// decision declares.
+// decision declares, or on an open decision any plain identifier.
 func (c *Checker) outcomeRef(x *ast.SelectorExpr, env *Env) types.Type {
 	id, ok := x.X.(*ast.Ident)
 	if !ok || x.Optional {
@@ -1141,10 +1146,10 @@ func (c *Checker) outcomeRef(x *ast.SelectorExpr, env *Env) types.Type {
 			"`%s` is a decision value, not a decision's name, so `.%s` names no reason", id.Name, x.Sel.Name)
 		return types.Invalid
 	}
-	if d.HasReason(x.Sel.Name) {
+	if d.TakesReason(x.Sel.Name) {
 		return types.Decision
 	}
-	help := fmt.Sprintf("%s declares: %s", d.Name, strings.Join(d.Reasons, ", "))
+	help := d.Declares()
 	if closest, found := nearest(x.Sel.Name, d.Reasons); found {
 		help = fmt.Sprintf("did you mean `%s`? %s", closest, help)
 	}
@@ -1185,13 +1190,14 @@ func candidateType(d *kind.Decision) *types.Candidate {
 
 // narrow types `<candidates>.<reason>`, the candidates of l with one of
 // their decision's reasons. A payload field in that place is a field of
-// each candidate, which the error says how to read.
+// each candidate, which the error says how to read; that holds on an open
+// decision too, where any other name is a reason.
 func (c *Checker) narrow(x *ast.SelectorExpr, l *types.List, cand *types.Candidate, env *Env) types.Type {
 	d := env.Kind().Decision(cand.Decision)
-	if d.HasReason(x.Sel.Name) {
+	if d.HasReason(x.Sel.Name) || cand.Field(x.Sel.Name) == nil && d.TakesReason(x.Sel.Name) {
 		return l
 	}
-	help := fmt.Sprintf("%s declares: %s", d.Name, strings.Join(d.Reasons, ", "))
+	help := d.Declares()
 	if cand.Field(x.Sel.Name) != nil {
 		v := freeName(env)
 		help = fmt.Sprintf("`%s` is a field of each candidate, not of the list; read it per candidate, like `all %s in %s: %s.%s ...`",
@@ -1284,6 +1290,9 @@ func (c *Checker) call(x *ast.CallExpr, env *Env) types.Type {
 	switch {
 	case !found:
 		help := "policies can only call the host functions the kind declares"
+		if c.kindless != "" {
+			help = kindlessHelp
+		}
 		if closest, ok := env.Closest(name.Name); ok {
 			help = fmt.Sprintf("did you mean `%s`?", closest)
 		}
@@ -1311,6 +1320,105 @@ func (c *Checker) call(x *ast.CallExpr, env *Env) types.Type {
 	return f.Result
 }
 
+// structLit checks a struct value, `Step(upstream: "bedrock")`: the name
+// is a struct type of the kind, every field is one the type declares,
+// given once and with a value of its type, and only an optional field is
+// left out, which makes it absent.
+func (c *Checker) structLit(x *ast.StructLit, env *Env) types.Type {
+	var s *types.Struct
+	if k := env.Kind(); k != nil {
+		s = k.Type(x.Type.Name)
+	}
+	if s == nil {
+		c.unknownStruct(x, env)
+		for _, f := range x.Fields {
+			c.Expr(f.Value, env)
+		}
+		return types.Invalid
+	}
+	c.record(x.Type, s)
+	valid := true
+	given := map[string]bool{}
+	for _, arg := range x.Fields {
+		f := s.Field(arg.Name.Name)
+		if f == nil {
+			help := fmt.Sprintf("%s has: %s", s.Name, s.FieldNames())
+			if closest, ok := nearest(arg.Name.Name, fieldNames(s)); ok {
+				help = fmt.Sprintf("did you mean `%s`? %s", closest, help)
+			}
+			c.errorf(arg.Name, help, "type %s has no field `%s`", s.Name, arg.Name.Name)
+			c.Expr(arg.Value, env)
+			valid = false
+			continue
+		}
+		if given[f.Name] {
+			c.errorf(arg.Name, "give each field once", "field `%s` is given twice", f.Name)
+			valid = false
+		}
+		given[f.Name] = true
+		want := f.Type
+		if opt, ok := want.(*types.Optional); ok {
+			want = opt.Elem
+		}
+		if c.ExprAs(arg.Value, env, want) == types.Invalid {
+			valid = false
+		}
+	}
+	for _, f := range s.Fields {
+		if _, optional := f.Type.(*types.Optional); !given[f.Name] && !optional {
+			c.errorf(x, fmt.Sprintf("%s has: %s; only a field of an optional type, `?T`, can be left out", s.Name, s.FieldNames()),
+				"type %s needs field `%s`", s.Name, f.Name)
+			valid = false
+		}
+	}
+	if !valid {
+		return types.Invalid
+	}
+	return s
+}
+
+// unknownStruct reports a struct value whose name isn't a struct type of
+// the kind, and says what the name is instead when it's something else.
+func (c *Checker) unknownStruct(x *ast.StructLit, env *Env) {
+	name := x.Type.Name
+	if b, found := env.Lookup(name); found {
+		switch b.Entity {
+		case Function:
+			c.errorf(x.Type, "it's declared as: "+b.Func.Signature(), "`%s` is a host function, and its arguments aren't named", name)
+		case DecisionName:
+			c.errorf(x.Type, "a constructor is a statement of a rule, like `when ... { "+name+"(reason: ...) }`", "decision `%s` can't be built as a value", name)
+		default:
+			c.errorf(x.Type, "only a struct type the kind declares can be built by naming its fields", "`%s` is %s %s, not a struct type", name, article(b.Entity), b.Entity)
+		}
+		return
+	}
+	var names []string
+	if k := env.Kind(); k != nil {
+		for _, t := range k.Types {
+			names = append(names, t.Name)
+		}
+	}
+	help := "the kind declares no struct types"
+	if c.kindless != "" {
+		help = kindlessStructHelp
+	}
+	if len(names) > 0 {
+		help = "the kind declares: " + strings.Join(names, ", ")
+		if closest, ok := nearest(name, names); ok {
+			help = fmt.Sprintf("did you mean `%s`? %s", closest, help)
+		}
+	}
+	c.errorf(x.Type, help, "unknown struct type `%s`", name)
+}
+
+func fieldNames(s *types.Struct) []string {
+	names := make([]string, len(s.Fields))
+	for i, f := range s.Fields {
+		names[i] = f.Name
+	}
+	return names
+}
+
 func plural(n int) string {
 	if n == 1 {
 		return ""
@@ -1321,7 +1429,7 @@ func plural(n int) string {
 // quant checks `any x in xs: body` and `all x in xs: body`: a list to
 // range over, a fresh variable of its element type, and a bool body.
 func (c *Checker) quant(x *ast.QuantExpr, env *Env) types.Type {
-	if c.binder(x.Op.String(), "quantifiers range over lists", QuantVar, x.Var, x.Range, x.Body, env) == nil {
+	if c.binder(x.Op.String(), "quantifiers range over lists", QuantVar, x.Var, x.Range, x.Body, env, types.Bool) == nil {
 		return types.Invalid
 	}
 	return types.Bool
@@ -1330,11 +1438,31 @@ func (c *Checker) quant(x *ast.QuantExpr, env *Env) types.Type {
 // filter checks `filter x in xs: body` the way quant does, and has the
 // type of the list it filters.
 func (c *Checker) filter(x *ast.FilterExpr, env *Env) types.Type {
-	l := c.binder("filter", "a filter ranges over a list", FilterVar, x.Var, x.Range, x.Body, env)
+	if x.Each {
+		return c.each(x, env)
+	}
+	l := c.binder("filter", "a filter ranges over a list", FilterVar, x.Var, x.Range, x.Body, env, types.Bool)
 	if l == nil {
 		return types.Invalid
 	}
 	return l
+}
+
+// each checks `collect x in xs: body`: the binder of a filter, with a
+// body of any one type, which is the element type of the list it makes.
+func (c *Checker) each(x *ast.FilterExpr, env *Env) types.Type {
+	if c.binder("collect", "a collect ranges over a list", FilterVar, x.Var, x.Range, x.Body, env, nil) == nil {
+		return types.Invalid
+	}
+	elem := c.info.TypeOf(x.Body)
+	if elem == nil || elem == types.Invalid {
+		return types.Invalid
+	}
+	if untyped(elem) {
+		c.errorf(x.Body, "give the list an element, or build the value from one of the kind's types", "cannot infer the type of `%s`", ast.Sprint(x.Body))
+		return types.Invalid
+	}
+	return &types.List{Elem: elem}
 }
 
 // binder checks the `x in xs: body` of a quantifier or a filter, spelled
@@ -1342,7 +1470,7 @@ func (c *Checker) filter(x *ast.FilterExpr, env *Env) types.Type {
 // bool body. It returns the range's list type, or nil after reporting an
 // error. what says what the form ranges over, for the error on a range
 // that isn't a list.
-func (c *Checker) binder(kw, what string, ent Entity, v *ast.Ident, rng, body ast.Expr, env *Env) *types.List {
+func (c *Checker) binder(kw, what string, ent Entity, v *ast.Ident, rng, body ast.Expr, env *Env, want types.Type) *types.List {
 	t := c.Expr(rng, env)
 	if t == types.Invalid {
 		return nil
@@ -1372,7 +1500,13 @@ func (c *Checker) binder(kw, what string, ent Entity, v *ast.Ident, rng, body as
 		c.info.Shadows = append(c.info.Shadows, v)
 	}
 	c.record(v, l.Elem)
-	if c.ExprAs(body, inner, types.Bool) == types.Invalid {
+	if want == nil {
+		if c.Expr(body, inner) == types.Invalid {
+			return nil
+		}
+		return l
+	}
+	if c.ExprAs(body, inner, want) == types.Invalid {
 		return nil
 	}
 	return l

@@ -60,7 +60,7 @@ var (
 // at its root. Unlike fs.Sub, it keeps dir in every path, so positions in
 // compile errors and traces still read `deploy/production.sigil:16:5`.
 // That is how one platform tree with a directory per kind serves each kind
-// its own documents: a bundle must not hold another kind's.
+// its own documents, so its trusted source reserves only its own names.
 func Only(fsys fs.FS, dir string) fs.FS { //nolint:returninterface // a view is only useful as an fs.FS
 	return onlyFS{fsys: fsys, dir: dir}
 }

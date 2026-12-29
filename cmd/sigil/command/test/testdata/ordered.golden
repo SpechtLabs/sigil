@@ -1,0 +1,19 @@
+--- PASS: testdata/ordered/main_test.yaml:3: the outcome in the order the host reads it
+--- PASS: testdata/ordered/main_test.yaml:11: nothing fires
+--- FAIL: testdata/ordered/main_test.yaml:15: the order of the rules instead of the order of the outcome
+      want position 3: deployer(reason: platform_member)
+      got  position 3: deployer(reason: on_call) at testdata/ordered/main.sigil:12:3
+--- FAIL: testdata/ordered/main_test.yaml:23: an entry too few
+      want position 2: nothing; the case expects 1 entry
+      got  position 2: deployer(reason: platform_member) at testdata/ordered/main.sigil:4:3
+--- FAIL: testdata/ordered/main_test.yaml:28: an entry too many
+      want position 2: deployer(reason: platform_member)
+      got  position 2: nothing; the outcome has 1 entry
+--- FAIL: testdata/ordered/main_test.yaml:34: the right entry with another payload
+      want position 1, deployer(reason: platform_member) at testdata/ordered/main.sigil:4:3: ttl = 1h
+      got  position 1, deployer(reason: platform_member) at testdata/ordered/main.sigil:4:3: ttl = 8h
+FAIL  testdata/ordered/main_test.yaml  4 of 6 cases failed
+✗ 4 of 6 test cases failed in 1 file
+--- error ---
+4 of 6 test cases failed
+advice: each failure above says what the policy decided and what the case expected, or why the file couldn't run

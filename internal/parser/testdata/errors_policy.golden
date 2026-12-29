@@ -32,7 +32,7 @@ errors_policy.sigil:6:1: error: `use` must come before every other statement
   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^
   = help: move it up, right after the header
 
-errors_policy.sigil:10:3: error: a let inside a `when` body can't be `pub`
+errors_policy.sigil:10:3: error: a let inside a `when` body or a match arm can't be `pub`
    |
 10 |   pub let tmp = release.soak
    |   ^^^

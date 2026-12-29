@@ -194,7 +194,7 @@ func TestVocabularyChecks(t *testing.T) {
 }
 ```
 
-`policies.Only` shows only the `deploy/` directory of the platform tree. Passing the whole tree fails, because `access/` holds `AccessGrant` documents and a bundle holds one kind: `document is for kind AccessGrant, not DeployApproval`. The rendered module replaces the committed file at the same path, so the check sees what the Go code builds now. Rename `is_frozen` to `frozen` in Go, regenerate, and the handwritten guardrails stop compiling:
+`policies.Only` shows only the `deploy/` directory of the platform tree. Passing the whole tree works too: `Check` passes over the `AccessGrant` documents in `access/`, which belong to the access kind's own check. The view keeps this test to the files the deploy stage loads. The rendered module replaces the committed file at the same path, so the check sees what the Go code builds now. Rename `is_frozen` to `frozen` in Go, regenerate, and the handwritten guardrails stop compiling:
 
 ```text
 --- FAIL: TestVocabularyChecks (0.00s)

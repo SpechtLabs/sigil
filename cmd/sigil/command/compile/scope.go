@@ -60,7 +60,7 @@ func scoped(p *project.Project, f *project.Files, root string) *contents {
 		used := map[string]bool{}
 		for file := range keep {
 			for _, name := range byFile[file] {
-				used[p.Group(name).Kind.Model.Name] = true
+				used[kindOf(p, name)] = true
 			}
 		}
 		added := false
@@ -96,4 +96,14 @@ func kindDocs(f workspace.File) []string {
 		}
 	}
 	return out
+}
+
+// kindOf returns the name of the kind the document called name is
+// written against, or "" for a module without a kind, which brings no
+// kind in.
+func kindOf(p *project.Project, name string) string {
+	if p.Kindless(name) {
+		return ""
+	}
+	return p.Group(name).Kind.Model.Name
 }

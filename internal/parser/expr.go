@@ -176,7 +176,7 @@ func (p *parser) checkNeighbor(prev ast.Op) {
 func (p *parser) parsePrefix(minBP int) ast.Expr {
 	switch p.tok.Kind {
 	case token.KwNot:
-		p.requireLevel(minBP, bpNot, "`not`")
+		p.requireLevel(minBP, "`not`")
 		pos := p.tok.Pos
 		p.next()
 		p.after, p.afterPos = ast.OpNot, pos
@@ -192,11 +192,16 @@ func (p *parser) parsePrefix(minBP int) ast.Expr {
 		p.after, p.afterPos = ast.OpPresent, pos
 		return &ast.UnaryExpr{Op: ast.OpPresent, OpPos: pos, X: p.parseExpr(bpNeg)}
 	case token.KwAny, token.KwAll:
-		p.requireLevel(minBP, bpNot, "a quantifier")
+		p.requireLevel(minBP, "a quantifier")
 		return p.parseQuantifier()
 	case token.KwFilter:
-		p.requireLevel(minBP, bpNot, "a filter")
+		p.requireLevel(minBP, "a filter")
 		return p.parseFilter()
+	case token.KwCollect:
+		p.requireLevel(minBP, "a collect")
+		f := &ast.FilterExpr{FilterPos: p.tok.Pos, Each: true}
+		f.Var, f.Range, f.Body = p.parseBinder("a collect is written `collect x in xs: value`")
+		return f
 	case token.KwOne, token.KwExclusive:
 		p.errorTok(p.tok, fmt.Sprintf("`%s` is an operator, not a quantifier", p.tok.Text),
 			fmt.Sprintf("write `a %s in b`; only `any` and `all` start a quantifier", p.tok.Text))
@@ -204,10 +209,10 @@ func (p *parser) parsePrefix(minBP int) ast.Expr {
 	return p.parsePostfix(p.parsePrimary())
 }
 
-// requireLevel fails when a prefix form of the given power appears where
+// requireLevel fails when a prefix form that binds like `not` appears where
 // the surrounding operator demands something tighter.
-func (p *parser) requireLevel(minBP, level int, what string) {
-	if minBP <= level {
+func (p *parser) requireLevel(minBP int, what string) {
+	if minBP <= bpNot {
 		return
 	}
 	msg := what + " can't appear here"
@@ -284,6 +289,10 @@ func (p *parser) parsePostfix(x ast.Expr) ast.Expr {
 		case token.LParen:
 			open := p.tok
 			p.next()
+			if name, ok := x.(*ast.Ident); ok && p.atNamedArg() {
+				x = p.parseStruct(name, open)
+				continue
+			}
 			args := p.parseList(token.RParen, open)
 			x = &ast.CallExpr{Fun: x, Args: args, Rparen: p.tok.End}
 			p.next()
@@ -291,6 +300,25 @@ func (p *parser) parsePostfix(x ast.Expr) ast.Expr {
 			return x
 		}
 	}
+}
+
+// parseStruct parses the fields of a struct value, `Step(upstream:
+// "bedrock", until: 80)`, from the first field's name. Named arguments
+// are what tell it from a host function's call, which takes none.
+func (p *parser) parseStruct(name *ast.Ident, open token.Token) ast.Expr {
+	lit := &ast.StructLit{Type: name}
+	for p.tok.Kind != token.RParen {
+		if !p.atNamedArg() {
+			p.unexpected("a field name", "every field of a struct value is written `name: value`, like `upstream: \"bedrock\"`")
+		}
+		lit.Fields = append(lit.Fields, p.parseNamedArg())
+		if p.tok.Kind != token.Comma {
+			break
+		}
+		p.next()
+	}
+	lit.Rparen = p.expectClosing(token.RParen, open).End
+	return lit
 }
 
 // parseName parses a field or payload name, which may be spelled like a
@@ -385,7 +413,7 @@ func (p *parser) parseMap() ast.Expr {
 	p.next()
 	var entries []ast.MapEntry
 	for p.tok.Kind != token.RBrace {
-		if len(entries) == 0 && (startsBodyStmt(p.tok.Kind) || p.atConstructor()) {
+		if len(entries) == 0 && (startsBodyStmt(p.tok.Kind) || op != ast.OpInvalid && p.atConstructor() && !p.constructorIsKey()) {
 			p.missingOperand(op, opPos, open)
 		}
 		p.after = ast.OpInvalid
@@ -433,11 +461,39 @@ func (p *parser) atConstructor() bool {
 	return (name == token.Ident || name.IsKeyword()) && p.peekAt(3).Kind == token.Colon
 }
 
+// constructorIsKey reports whether the call the parser is at, which
+// [parser.atConstructor] took for a constructor, goes on after its `)`
+// as a map's key does: it's a struct value with a field read from it, as
+// in `{Step(upstream: u).upstream: 1}`. A constructor in a rule's body is
+// followed by the next statement or the body's `}`.
+func (p *parser) constructorIsKey() bool {
+	depth := 0
+	for i := 1; ; i++ {
+		switch p.peekAt(i).Kind {
+		case token.LParen, token.LBracket, token.LBrace:
+			depth++
+		case token.RParen, token.RBracket, token.RBrace:
+			depth--
+		case token.EOF:
+			return false
+		}
+		if depth > 0 {
+			continue
+		}
+		switch next := p.peekAt(i + 1).Kind; next {
+		case token.RBrace, token.Ident, token.EOF:
+			return false
+		default:
+			return !startsBodyStmt(next)
+		}
+	}
+}
+
 // startsBodyStmt reports whether k starts a statement of a `when` body
 // other than a call.
 func startsBodyStmt(k token.Kind) bool {
 	switch k {
-	case token.KwWhen, token.KwLet, token.KwPub, token.KwAssert:
+	case token.KwWhen, token.KwMatch, token.KwLet, token.KwPub, token.KwAssert:
 		return true
 	}
 	return false

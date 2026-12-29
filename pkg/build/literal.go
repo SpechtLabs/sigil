@@ -185,7 +185,7 @@ func noLiteral(t types.Type) string {
 	case *types.Optional:
 		return "an optional value comes from input only; write its element type, or use build.Coalesce"
 	case *types.Struct:
-		return "a struct value comes from input only; take its fields with build.Field"
+		return "build a struct value with build.Struct, or take the fields of one from input with build.Field"
 	case *types.List:
 		return noLiteral(t.Elem)
 	case *types.Map:

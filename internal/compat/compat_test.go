@@ -241,6 +241,28 @@ func TestCompare(t *testing.T) {
 			want: []string{"added compatible decision admin field scope"}},
 
 		// No change.
+
+		// Open reason lists. Opening one is compatible and closing one
+		// breaks. While a list is open the decision takes any name, so
+		// declaring or undeclaring a reason only changes how it ranks.
+		{name: "reason list opened", next: edit(deploy, "reason: service_owner", "reason: service_owner | any"),
+			want: []string{"added compatible decision review reason any"}},
+		{name: "reason list opened and emptied", old: access, next: edit(access, "reason: member", "reason: any"),
+			want: []string{"removed behavior decision read reason member", "added compatible decision read reason any"}},
+		{name: "reason list closed", old: edit(deploy, "reason: service_owner", "reason: service_owner | any"), next: deploy,
+			want: []string{"removed breaking decision review reason any"}},
+		{name: "reason list closed, with a reason removed", old: edit(access, "reason: member", "reason: member | guest | any"), next: access,
+			want: []string{"removed breaking decision read reason guest", "removed breaking decision read reason any"}},
+		{name: "reason added to an open list", old: edit(deploy, "reason: service_owner", "reason: service_owner | any"), next: edit(deploy, "reason: service_owner", "reason: service_owner | security | any"),
+			want: []string{"added compatible decision review reason security"}},
+		{name: "reason added to an open list and ranked", old: edit(deploy, "reason: service_owner", "reason: service_owner | any"),
+			next: edit(deploy, "reason: service_owner", "reason: service_owner | security | any", "\nexclusive review", "\nprecedence review: security > service_owner\nexclusive review"),
+			want: []string{"added behavior decision review reason security", "added behavior precedence review"}},
+		{name: "reason removed from an open list", old: edit(deploy, "reason: service_owner", "reason: service_owner | security | any"), next: edit(deploy, "reason: service_owner", "reason: service_owner | any"),
+			want: []string{"removed behavior decision review reason security"}},
+		{name: "reasons of an open list reordered", old: edit(deploy, "reason: service_owner", "reason: service_owner | security | any"), next: edit(deploy, "reason: service_owner", "reason: security | service_owner | any"),
+			want: []string{"reordered compatible decision review reasons"}},
+
 		{name: "unchanged", next: deploy},
 		{name: "comments and layout", next: "// the deploy gate\n" + edit(deploy, "enum Plan: free | premium", "enum Plan: free\n  | premium // pricing")},
 	}
@@ -287,6 +309,9 @@ func TestCompareMessages(t *testing.T) {
 		{name: "removed reason", next: edit(edit(deploy, "not_eligible | no_release | no_rule_matched", "not_eligible | no_rule_matched"), "not_eligible > no_release >", "not_eligible >"),
 			message: "decision deny lost reason `no_release`", old: "no_release",
 			help: "policies that construct deny(reason: no_release) no longer compile; raise `accepts` to 4"},
+		{name: "reason list opened", next: edit(deploy, "reason: service_owner", "reason: service_owner | any"),
+			message: "decision review opened its reasons with `any`", new: "any",
+			help: "raise `accepts` to 4"},
 		{name: "precedence", next: edit(deploy, "deny > review > approve", "deny > approve > review"),
 			message: "precedence changed", old: "deny > review > approve", new: "deny > approve > review",
 			help: "every policy still compiles, but the decisions rank differently; raise `accepts` to 4, so policies pinned to older versions are reviewed before they load"},
@@ -318,6 +343,45 @@ func TestCompareMessages(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			r := compat.Compare(load(t, deploy), load(t, tt.next))
+			i := slices.IndexFunc(r.Changes, func(c compat.Change) bool { return c.Message == tt.message })
+			if i < 0 {
+				t.Fatalf("no change says %q: %+v", tt.message, r.Changes)
+			}
+			c := r.Changes[i]
+			if c.Old != tt.old || c.New != tt.new {
+				t.Errorf("old, new = %q, %q, want %q, %q", c.Old, c.New, tt.old, tt.new)
+			}
+			if got := c.Help(4); got != tt.help {
+				t.Errorf("help:\n  %s\nwant:\n  %s", got, tt.help)
+			}
+		})
+	}
+}
+
+// TestCompareOpenReasons pins what the changes to an open reason list
+// say, which TestCompareMessages can't, since its old kind is closed.
+func TestCompareOpenReasons(t *testing.T) {
+	open := edit(deploy, "reason: service_owner", "reason: service_owner | security | any")
+	tests := []struct {
+		name     string
+		next     string
+		message  string
+		old, new string
+		help     string // with accepts to raise to 4
+	}{
+		{name: "closed", next: edit(open, " | any", ""),
+			message: "decision review closed its reasons", old: "any",
+			help: "policies that construct review(...) with a reason of their own no longer compile; raise `accepts` to 4"},
+		{name: "reason undeclared", next: edit(open, " | security", ""),
+			message: "decision review no longer declares reason `security`", old: "security",
+			help: "every policy still compiles, since review takes any reason, but review(reason: security) is a reason of the policy's own now, which ranks below every declared reason; raise `accepts` to 4, so policies pinned to older versions are reviewed before they load"},
+		{name: "reason declared and ranked", next: edit(open, "security | any", "security | urgent | any", "\nexclusive review", "\nprecedence review: urgent > security > service_owner\nexclusive review"),
+			message: "decision review gained reason `urgent`", new: "urgent",
+			help: "every policy still compiles, but a policy that already constructs review(reason: urgent) gets the rank the kind now gives it; raise `accepts` to 4, so policies pinned to older versions are reviewed before they load"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r := compat.Compare(load(t, open), load(t, tt.next))
 			i := slices.IndexFunc(r.Changes, func(c compat.Change) bool { return c.Message == tt.message })
 			if i < 0 {
 				t.Fatalf("no change says %q: %+v", tt.message, r.Changes)

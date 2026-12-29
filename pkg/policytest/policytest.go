@@ -228,6 +228,16 @@ func (r *suiteRun[In]) load(t tester, b *gokind.Binding) *policy.Policy[In] {
 	if b != r.runner.Binding {
 		k = k.Contract().Rebind(b).(*policy.Kind[In]) //nolint:forcetypeassert // Rebind returns a Kind of the input type it was called on
 	}
+	if r.suite.Roots != "" {
+		if r.suite.Roots != k.Name() {
+			t.Fatalf("%s: the test file tests the roots of %s, and this kind is %s", r.suite.File, r.suite.Roots, k.Name())
+		}
+		p, err := k.LoadRoots(r.fsys, r.opts...)
+		if err != nil {
+			t.Fatalf("the roots of %s don't load:\n%v", k.Name(), err)
+		}
+		return p
+	}
 	p, err := k.Load(r.fsys, r.suite.Policy, r.opts...)
 	if err != nil {
 		t.Fatalf("policy %s doesn't load:\n%v", r.suite.Policy, err)

@@ -1,0 +1,26 @@
+// Required policies and the union of roots: deploy.guardrails is a root,
+// which satisfies the requirement; deploy.freeze is invoked under a
+// `when`; and no policy is called deploy.audit.
+policy deploy.guardrails: DeployApproval@1
+
+when release.soak < 1h {
+  deny(reason: soak_too_short)
+}
+
+---
+
+policy deploy.freeze: DeployApproval@1
+
+when environment == "production" {
+  deny(reason: not_eligible)
+}
+
+---
+
+policy payments.production: DeployApproval@1
+
+use deploy.freeze
+
+when not release.hotfix {
+  freeze()
+}

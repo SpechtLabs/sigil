@@ -73,6 +73,20 @@ decision review {
 //             ^^^^^^^^ - entity.name.type.sigil
 }
 
+decision route {
+  reason: pinned | no_rule_matched
+//        ^^^^^^ constant.other.enum.sigil
+    | any
+//  ^ punctuation.separator.pipe.sigil
+//    ^^^ keyword.other.sigil
+  target: string = "default"
+//^^^^^^ variable.other.property.sigil
+}
+
+decision block { reason: any }
+//                       ^^^ keyword.other.sigil
+//                           ^ punctuation.section.braces.end.sigil
+
 decision deny { reason: no_rule_matched }
 //                      ^^^^^^^^^^^^^^^ constant.other.enum.sigil
 //                                      ^ punctuation.section.braces.end.sigil

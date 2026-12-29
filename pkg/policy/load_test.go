@@ -202,10 +202,31 @@ func TestTrusted(t *testing.T) {
 			err: "the name belongs to the trusted source", reads: 1,
 		},
 		{
-			name:     "a broken trusted document fails the load though nothing uses it",
+			name:     "a broken trusted document fails the load of a root that uses it",
 			platform: map[string]string{"deploy/broken.sigil": "module deploy.broken: DeployApproval@1\n\npub let late = release.sok > 1h\n"},
+			team:     strings.Replace(teamPolicy, "use deploy.guardrails\n", "use deploy.guardrails\nuse deploy.broken\n", 1),
 			opts:     func(p fs.FS) []policy.LoadOption { return []policy.LoadOption{policy.Trusted(p)} },
 			err:      `unknown field "sok" on type Release`, reads: 1,
+		},
+		{
+			name:     "a broken trusted document nothing uses doesn't fail the load",
+			platform: map[string]string{"deploy/broken.sigil": "module deploy.broken: DeployApproval@1\n\npub let late = release.sok > 1h\n"},
+			opts:     func(p fs.FS) []policy.LoadOption { return []policy.LoadOption{policy.Trusted(p)} },
+			input:    Input{Release: Release{Soak: 2 * time.Hour, Hotfix: true}},
+			reason:   "release_manager", reads: 1,
+		},
+		{
+			name:     "a trusted document of another kind is left to that kind",
+			platform: map[string]string{"access/vocabulary.sigil": "module access.vocabulary: AccessGrant@1\n\npub let staff = \"staff\" in actor.teams\n"},
+			opts:     func(p fs.FS) []policy.LoadOption { return []policy.LoadOption{policy.Trusted(p)} },
+			input:    Input{Release: Release{Soak: 2 * time.Hour, Hotfix: true}},
+			reason:   "release_manager", reads: 1,
+		},
+		{
+			name:     "a trusted header that doesn't parse fails the load",
+			platform: map[string]string{"deploy/broken.sigil": "module : DeployApproval@1\n\npub let late = true\n"},
+			opts:     func(p fs.FS) []policy.LoadOption { return []policy.LoadOption{policy.Trusted(p)} },
+			err:      "deploy/broken.sigil:1:8: error: expected a name after `module`", reads: 1,
 		},
 		{
 			name: "two trusted sources may hold a file of the same path",

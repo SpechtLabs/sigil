@@ -1,0 +1,79 @@
+// Reasons one edit away from another reason of the same open decision.
+policy routes: Routing@1
+
+// A declared reason, misspelled: it compiles, and loses its rank.
+when model == "legacy" {
+  route(reason: pined, target: "azure")
+}
+
+when tenant == "bank" {
+  route(reason: fill_bedrock_quota, target: "bedrock")
+}
+
+// The policy's own reason, misspelled the second time. The third use
+// repeats the misspelling and isn't reported again.
+when tenant == "broker" {
+  route(reason: fill_bedrok_quota, target: "bedrock")
+}
+
+when tenant == "insurer" {
+  route(reason: fill_bedrok_quota, target: "bedrock")
+}
+
+// Two letters swapped, and a difference in case alone.
+when region == "eu" {
+  route(reason: data_residency, target: "eu")
+}
+
+when region == "ch" {
+  route(reason: data_residnecy, target: "eu")
+}
+
+when region == "li" {
+  route(reason: Data_Residency, target: "eu")
+}
+
+// An assert that names a reason no rule gives.
+assert("stored", route.fill_bedrock_quotas not in outcome or tenant == "bank")
+assert("narrowed", not (any r in outcome.route.fil_bedrock_quota: r.target == "azure"))
+
+// Not reported: a series, a reason of another decision, short names, a
+// reason two edits away, and a reason of a closed decision.
+when region == "us-1" {
+  route(reason: zone_a, target: "us")
+}
+
+when region == "us-2" {
+  route(reason: zone_b, target: "us")
+}
+
+when region == "ap-1" {
+  route(reason: tier1, target: "ap")
+}
+
+when region == "ap-2" {
+  route(reason: tier2, target: "ap")
+}
+
+when tenant == "sandbox" {
+  block(reason: pinne)
+}
+
+when tenant == "lab" {
+  block(reason: lab)
+}
+
+when tenant == "lib" {
+  block(reason: lib)
+}
+
+when tenant == "trial" {
+  route(reason: fill_azure_quota, target: "azure")
+}
+
+when model == "sol" {
+  log(reason: sampled)
+}
+
+assert("payload", all r in outcome.route: r.target != "")
+assert("reads_reason", all r in outcome.route: (r.reason != route.pinned or model == "legacy"))

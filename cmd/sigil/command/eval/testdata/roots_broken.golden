@@ -1,0 +1,9 @@
+--- error ---
+../check/testdata/roots/access/oncall.sigil:3:18: error: unknown name `role`
+  |
+3 | when "oncall" in role {
+  |                  ^^^^
+  = help: did you mean `roles`?
+
+the Grant policies don't check, so nothing was evaluated
+advice: fix the errors above; sigil check reports every problem in a bundle at once

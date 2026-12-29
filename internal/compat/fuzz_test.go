@@ -34,6 +34,8 @@ func FuzzCompare(f *testing.F) {
 	f.Add(deploy, edit(deploy, "deny > review > approve", "deny > approve > review", "exclusive deny.not_eligible, approve\n", ""))
 	f.Add(access, edit(access, "collect all\n", "collect one\nprecedence admin > read\n"))
 	f.Add(access, edit(access, "admin(reason: oncall)", "admin(reason: oncall, ttl: 8h)"))
+	f.Add(deploy, edit(deploy, "reason: release_manager | payments_sre", "reason: release_manager | payments_sre | any"))
+	f.Add(edit(access, "reason: member", "reason: member | any"), edit(access, "reason: member", "reason: any"))
 	f.Fuzz(func(t *testing.T, a, b string) {
 		old, errs := check.LoadKind("old.sigil", []byte(a))
 		if errs != nil {
@@ -243,7 +245,7 @@ func paths(cs []compat.Change) []string {
 }
 
 // mutations is how many kinds of mutation [mutator.mutate] knows.
-const mutations = 31
+const mutations = 32
 
 // mutator changes a kind as shape says, one byte at a time. Mutations
 // that make the kind invalid are fine: the fuzz target skips those kinds.
@@ -515,6 +517,11 @@ func (m *mutator) mutate() { //nolint:gocyclo // one case per mutation reads bet
 			if len(k.Exclusive) > 0 {
 				swap(k.Exclusive[m.pick(len(k.Exclusive))], m.next(), m.next())
 			}
+		}
+	case 30: // open a decision's reason list, or close it
+		if len(k.Decisions) > 0 {
+			d := k.Decisions[m.pick(len(k.Decisions))]
+			d.Open = !d.Open
 		}
 	default: // rename the kind
 		k.Name = "Renamed"

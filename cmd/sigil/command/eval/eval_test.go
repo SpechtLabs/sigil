@@ -41,6 +41,7 @@ func TestEval(t *testing.T) {
 		input    string // under testdata/inputs, "-" for stdin, or empty for no --input
 		stdin    string
 		policy   string
+		roots    string // --roots: the kind whose roots are evaluated together
 		format   output.Format
 		paths    []string // instead of testdata/<kind>, with no --kind
 		stubs    string   // under testdata/stubs, for --stubs
@@ -86,6 +87,11 @@ func TestEval(t *testing.T) {
 		{name: "unrelated_error", input: "admin.json", policy: "access.main", paths: []string{"testdata/access.sigil", "testdata/access", "-"}, stdin: broken},
 		{name: "root_error", input: "admin.json", policy: "access.other", paths: []string{"testdata/access.sigil", "testdata/access", "-"}, stdin: broken},
 		{name: "kind_error", input: "admin.json", policy: "access.main", paths: []string{"testdata/access.sigil", "testdata/access", "-"}, stdin: brokenKind},
+		{name: "roots", input: "gate.json", roots: "Gate", paths: []string{"../check/testdata/roots"}},
+		{name: "roots_json", input: "gate.json", roots: "Gate", format: output.JSON, paths: []string{"../check/testdata/roots"}},
+		{name: "roots_broken", input: "gate.json", roots: "Grant", paths: []string{"../check/testdata/roots"}},
+		{name: "roots_unknown_kind", input: "gate.json", roots: "Gates", paths: []string{"../check/testdata/roots"}},
+		{name: "roots_param", input: "gate.json", roots: "Gate", paths: []string{"testdata/roots_param.sigil"}},
 		{name: "stub_flag", kind: access, input: "vault.json", stub: []string{"owner=ada"}},
 		{name: "stubs_file", kind: access, input: "vault.json", stubs: "owner.yaml"},
 		{name: "stub_flag_after_file", kind: access, input: "vault.json", stubs: "owner.yaml", stub: []string{"owner=ada", "owner=bob"}},
@@ -119,7 +125,7 @@ func TestEval(t *testing.T) {
 				stubs = filepath.Join("testdata", "stubs", stubs)
 			}
 			var out bytes.Buffer
-			err := run(context.Background(), &out, &options{output: &format}, request{src: src, input: input, policy: tt.policy, stubs: stubs, stub: tt.stub})
+			err := run(context.Background(), &out, &options{output: &format}, request{src: src, input: input, policy: tt.policy, roots: tt.roots, stubs: stubs, stub: tt.stub})
 			golden(t, tt.name, render(out.String(), err))
 		})
 	}

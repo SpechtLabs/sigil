@@ -77,16 +77,26 @@ func (p *printer) expr(x ast.Expr, indent int) {
 			return x.Args[i], func(ind int) { p.expr(x.Args[i], ind) }
 		}
 		p.list("(", ")", x.Fun.End().Line, before(x.End()), len(x.Args), item, indent)
+	case *ast.StructLit:
+		p.structLit(x, indent)
+	case *ast.QuantExpr, *ast.FilterExpr:
+		p.ranged(x, indent)
+	}
+	p.last = x.End().Line
+}
+
+// ranged prints a quantifier, a filter or a collect.
+func (p *printer) ranged(x ast.Expr, indent int) {
+	switch x := x.(type) {
 	case *ast.QuantExpr:
 		if x != nil {
 			p.binder(x.Op.String(), x.Var.Name, x.Range, x.Body, indent)
 		}
 	case *ast.FilterExpr:
 		if x != nil {
-			p.binder("filter", x.Var.Name, x.Range, x.Body, indent)
+			p.binder(x.Keyword(), x.Var.Name, x.Range, x.Body, indent)
 		}
 	}
-	p.last = x.End().Line
 }
 
 // unary prints a prefix operator. A word operator is followed by a space;
@@ -155,6 +165,23 @@ func (p *printer) binder(kw, name string, rng, body ast.Expr, indent int) {
 		return
 	}
 	p.expr(body, indent)
+}
+
+// structLit prints a struct value, its fields laid out like a call's
+// arguments.
+func (p *printer) structLit(x *ast.StructLit, indent int) {
+	if x == nil {
+		return
+	}
+	p.write(x.Type.Name)
+	item := func(i int) (ast.Node, func(int)) {
+		f := x.Fields[i]
+		return f.Name, func(ind int) {
+			p.write(f.Name.Name + ": ")
+			p.expr(f.Value, ind)
+		}
+	}
+	p.list("(", ")", x.Type.End().Line, before(x.End()), len(x.Fields), item, indent)
 }
 
 // list prints bracketed items: on one line, separated by `, `, or one per

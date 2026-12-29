@@ -1,4 +1,4 @@
-== compile p ==
+== compile everything ==
 5:14 (p): error: unknown field "teir" on type Service
   |
 5 | when service.teir == "x" {

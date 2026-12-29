@@ -224,13 +224,18 @@ func (r *Runner) compare(e *Expect, out *Outcome) []Failure {
 	case e.Asserts != nil:
 		return r.compareAsserts(e.Asserts, out)
 	case failed(out):
-		want := "the outcome " + r.entries(derefEntries(e.Outcome))
-		if e.Outcome == nil {
-			want = call(e.Decision, e.Reason)
+		want := call(e.Decision, e.Reason)
+		switch {
+		case e.Outcome != nil:
+			want = "the outcome " + r.entries(*e.Outcome)
+		case e.OutcomeInOrder != nil:
+			want = "the outcome " + r.entries(*e.OutcomeInOrder) + " in that order"
 		}
 		return []Failure{mismatch(out, want)}
 	case e.Outcome != nil:
 		return r.compareOutcome(*e.Outcome, out.Entries)
+	case e.OutcomeInOrder != nil:
+		return r.compareInOrder(*e.OutcomeInOrder, out.Entries)
 	}
 	if len(out.Entries) == 0 {
 		return []Failure{diff("no decision", call(e.Decision, e.Reason))}
@@ -270,7 +275,7 @@ func (r *Runner) compareAsserts(want []string, out *Outcome) []Failure {
 }
 
 // compareOutcome matches the expected entries against the outcome in any
-// order. An expected entry matches an outcome entry with its decision and
+// order; [Runner.compareInOrder] is the form that checks the order. An expected entry matches an outcome entry with its decision and
 // reason and every payload field it lists.
 func (r *Runner) compareOutcome(want []Entry, got []Got) []Failure {
 	used := make([]bool, len(got))
@@ -296,6 +301,59 @@ func (r *Runner) compareOutcome(want []Entry, got []Got) []Failure {
 		}
 	}
 	return failures
+}
+
+// compareInOrder matches the expected entries against the outcome entry
+// by entry, and reports the first position, counted from 1, where they
+// differ: another decision or reason, a payload field with another value,
+// or one of the two ending first. Later positions aren't reported, since
+// one entry too many or too few shifts every one after it.
+func (r *Runner) compareInOrder(want []Entry, got []Got) []Failure {
+	for i := range max(len(want), len(got)) {
+		at := fmt.Sprintf("position %d", i+1)
+		where := at + " of the outcome: "
+		switch {
+		case i >= len(got):
+			return []Failure{{
+				Text: fmt.Sprintf("%sgot nothing, want %s; the outcome has %s", where, r.entry(want[i]), count(len(got))),
+				Got:  at + ": nothing; the outcome has " + count(len(got)),
+				Want: at + ": " + r.entry(want[i]),
+			}}
+		case i >= len(want):
+			g := call(got[i].Decision, got[i].Reason) + " at " + got[i].Position
+			return []Failure{{
+				Text: fmt.Sprintf("%sgot %s, want nothing; the case expects %s", where, g, count(len(want))),
+				Got:  at + ": " + g,
+				Want: at + ": nothing; the case expects " + count(len(want)),
+			}}
+		}
+		w, g := want[i], got[i]
+		if g.Decision != w.Decision || g.Reason != w.Reason {
+			return []Failure{{
+				Text: fmt.Sprintf("%sgot %s at %s, want %s", where, call(g.Decision, g.Reason), g.Position, r.entry(w)),
+				Got:  at + ": " + call(g.Decision, g.Reason) + " at " + g.Position,
+				Want: at + ": " + r.entry(w),
+			}}
+		}
+		if diffs := r.comparePayload(w.Decision, w.Payload, g.Payload); len(diffs) > 0 {
+			f := diffs[0]
+			lead := at + ", " + call(g.Decision, g.Reason) + " at " + g.Position + ": "
+			f.Text = lead + f.Text
+			if f.Want != "" {
+				f.Got, f.Want = lead+f.Got, lead+f.Want
+			}
+			return []Failure{f}
+		}
+	}
+	return nil
+}
+
+// count says how many entries an outcome or an expectation has.
+func count(n int) string {
+	if n == 1 {
+		return "1 entry"
+	}
+	return fmt.Sprintf("%d entries", n)
 }
 
 // comparePayload compares the listed fields; fields the case doesn't list

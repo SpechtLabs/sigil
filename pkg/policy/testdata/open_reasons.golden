@@ -1,0 +1,58 @@
+== compile p ==
+ok
+
+== a reason the policy declares ==
+decision  route
+reason    must_not_be_stored
+policy    p
+payload   target: bedrock
+
+candidates
+  route    must_not_be_stored 8:3 (p)  target: bedrock
+           "payments" in service.owners
+
+== a declared reason outranks the policy's own ==
+decision  route
+reason    pinned
+policy    p
+payload   target: azure
+
+candidates
+  route    pinned             16:3 (p)  target: azure
+           release.hotfix
+  route    must_not_be_stored 8:3 (p)  target: bedrock
+           "payments" in service.owners
+
+== two of the policy's own reasons tie ==
+decision  route
+reason    no_rule_matched
+policy    p
+payload   target: default
+error     conflict: collect one: 2 candidates at the top rank
+            route must_not_be_stored at 8:3 (p) {target: bedrock}
+            route fill_bedrock_quota at 12:3 (p) {target: bedrock}
+
+candidates
+  route    must_not_be_stored 8:3 (p)  target: bedrock
+  route    fill_bedrock_quota 12:3 (p)  target: bedrock
+
+== a block with the policy's own reason wins ==
+decision  block
+reason    sandbox_has_no_models
+policy    p
+payload   (none)
+
+candidates
+  block    sandbox_has_no_models 20:3 (p)
+           environment == "sandbox"
+  route    must_not_be_stored 8:3 (p)  target: bedrock
+  route    fill_bedrock_quota 12:3 (p)  target: bedrock
+
+== nothing fires and the default's declared reason is returned ==
+decision  route
+reason    no_rule_matched
+policy    p
+payload   target: default
+
+candidates
+  (none)

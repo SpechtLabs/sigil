@@ -1,0 +1,14 @@
+module gateway.names [2:1-6:23]
+  pub let platform_team = "platform" [4:1-4:35]
+  pub let min_soak = 24h [5:1-5:23]
+  let hidden = [1, 2, 3] [6:1-6:23]
+---
+module gateway.limits [11:1-14:24]
+  use gateway.names.{min_soak} [12:1-12:29]
+  use gateway.names as names [13:1-13:27]
+  pub let soak = min_soak [14:1-14:24]
+---
+module gateway.empty [18:1-18:21]
+---
+module gateway.pinned: DeployApproval@2 [22:1-24:32]
+  pub let frozen = release.frozen [24:1-24:32]

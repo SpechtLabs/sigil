@@ -150,6 +150,7 @@ Declares a struct type with named, typed fields.
 - A field's type may be any [type](/reference/types/) except `decision`, including another struct type and an optional `?T`.
 - A type's name can't be a built-in type name such as `string` or `list`.
 - Types may refer to each other in any order.
+- A policy reads a struct's fields with `.field` and builds a value of the type by naming them, `Service(name: "payments-api", ...)`; see [Struct values](/reference/expressions/#struct-values). A field of an optional type is the only kind a policy may leave out.
 - Struct types must not be recursive, directly or through other types. `NewKind` and the kind loader reject a recursive type, naming the cycle.
 
 ```text
@@ -212,13 +213,14 @@ Declares a decision constructor: the reasons it can be constructed with, and its
 | Field                  | Rule                                                                                  |
 | ---------------------- | ------------------------------------------------------------------------------------- |
 | `reason: a \| b \| c`  | Required, exactly once, no default. Lists the decision's reasons inline, at least one |
+| `reason: a \| any`     | The same field with an [open list](#open-reason-lists): the reasons it declares, and any reason a policy names |
 | `name: type`           | A payload field, required at every call site                                          |
 | `name: type = default` | A payload field that may be left out. The default is a constant of the field's type   |
 
 - Fields are separated by whitespace, like a [`type`](#type) body. `sigil fmt` writes one per line, `reason` first.
 - A decision with one reason writes it alone: `reason: service_owner`.
 - The reason can't name a type. With `enum Reason` declared, `reason: Reason` is an error; list the values inline.
-- A constructor names one of the reasons with `reason:`, as in `approve(reason: payments_sre, bake: 15m)`. Any other name is a compile error with a did-you-mean hint.
+- A constructor names one of the reasons with `reason:`, as in `approve(reason: payments_sre, bake: 15m)`. Any other name is a compile error with a did-you-mean hint, unless the list is [open](#open-reason-lists).
 - Reasons are scoped to their decision. `deny` and `approve` may both declare `release_manager`; they're two names, `deny.release_manager` and `approve.release_manager`.
 - Reasons aren't in the namespace: an enum value, input or policy name may share a reason's name.
 - The reason list is a set. Its order means nothing; reasons are ranked by a separate [scoped `precedence`](#precedence).
@@ -234,6 +236,52 @@ deploy_approval.sigil:40:10: error: old decision syntax; write `decision approve
 ```
 
 How policies construct decisions is on [Decisions](/reference/decisions/). Why the reason is an inline list: [Why the reason is the decision's own enum](/understanding/decisions/#why-the-reason-is-the-decision-s-own-enum).
+
+### Open reason lists
+
+```sigil
+decision block {
+  reason: any
+}
+
+decision route {
+  reason: pinned | no_rule_matched | any
+  target: string = "default"
+}
+```
+
+`any` in the last place of a reason list opens it. A policy constructs the decision with a reason the list declares, or with one of its own.
+
+- A policy declares a reason by using it: `route(reason: fill_bedrock_quota, target: "bedrock")`. Nothing else declares it. The reason is still required, and still a bare name that isn't a [keyword](/reference/lexical/#keywords); see [Reasons a policy declares](/reference/decisions/#reasons-a-policy-declares).
+- `any` comes last, and once. `reason: any` alone declares no reason of the kind's own.
+- A kind names only the reasons it declares. `default`, `conflict`, a scoped `precedence` and `exclusive` can't name a reason a policy declares, so a kind that needs a reason for one of them, such as the default's `no_rule_matched`, lists it before `any`.
+- A scoped `precedence` ranks the declared reasons, every one exactly once, and never `any`. Each reason a policy declares ranks below all of them, and two of those rank the same.
+- In a `collect one` kind, two different reasons that policies declared are a [conflict](/reference/evaluation/#resolution) when both fire at the top rank. The kind can't rank names it doesn't know, so the policy keeps their conditions apart.
+- An open decision reserves nothing. A policy may construct `route(reason: no_rule_matched)` itself, so a result with a declared reason doesn't prove the default produced it. A kind that needs that proof gives the reason to a closed decision.
+- A misspelled reason compiles, as a reason of its own. The [`similar-reason`](/reference/lints/#similar-reason) lint warns about a reason one edit away from another.
+- A policy can give every rule the same reason, which says nothing. The [`shared-reason`](/reference/lints/#shared-reason) lint warns when three or more constructors of the decision in one policy all do.
+- In Go, pass `policy.AnyReason` among the reasons: `policy.NewDecision[RouteData]("route", "pinned", "no_rule_matched", policy.AnyReason)`; see [Decisions and reasons](/reference/go-api/#decisions-and-reasons).
+- Opening a list is a compatible change, and closing one is breaking; see [Versioning](#versioning).
+
+```text
+model_routing.sigil:11:11: error: `any` ends the reason list
+   |
+11 |   reason: any | pinned | no_rule_matched
+   |           ^^^
+   = help: list the declared reasons first: `reason: pinned | no_rule_matched | any`
+```
+
+A default that names a reason the open `route` doesn't declare:
+
+```text
+model_routing.sigil:19:23: error: decision route has no reason `no_rule_matched`
+   |
+19 | default route(reason: no_rule_matched)
+   |                       ^^^^^^^^^^^^^^^
+   = help: a kind names only the reasons it declares; declare it, like `reason: pinned | no_rule_matched | any`
+```
+
+When an open list fits and when it doesn't: [When a policy names its own reasons](/understanding/decisions/#when-a-policy-names-its-own-reasons).
 
 ### `collect`
 
@@ -282,7 +330,8 @@ The first form ranks decisions from highest to lowest.
 The second form ranks the reasons of one decision, and is optional.
 
 - It only matters when candidates of the same decision compete.
-- A decision takes at most one, and it must name every reason of that decision exactly once.
+- A decision takes at most one, and it must name every reason the decision declares exactly once.
+- On an [open list](#open-reason-lists) it can't name `any` or a reason the list doesn't declare. The reasons policies declare rank below every declared reason, and equal to each other.
 - A decision without one has unranked reasons. Ties between them are a [conflict](/reference/evaluation/#resolution) under `collect one`.
 - In a `collect all` kind with `precedence`, a decision with ranked reasons at the top rank returns only the candidates with the highest-ranked reason that fired.
 - In Go, it's `policy.WithReasonPrecedence(reasons...)`, with a reason handle from `Decision[T].Reason` for each reason, all of one decision.
@@ -412,9 +461,9 @@ The rules in each declaration's section above apply. These hold across the whole
 | `enum`, `type`        | Enum and struct type names are unique together, and none is a built-in type name. An enum declares at least one value, each once                                                                                                                                                   |
 | Every type reference  | Is a built-in type, a declared struct type or a declared enum. No field, input or function uses `decision`. Map keys are scalars (`bool`, `int`, `float`, `string`, `duration` or `timestamp`) or enums. No map value is an enum. Optionals don't nest. No list or map is optional |
 | `input`, `fn`, `enum` | Inputs, host functions, decisions, enums and enum values share one namespace, and every name in it is unique, except that two enums may declare the same value. An enum value doesn't share its name with a struct type either. Reasons may share any of these names               |
-| `decision`            | The kind declares at least one. Decision names are unique. Each declares exactly one `reason` field, listed inline. A reason is unique within its decision. Payload field names are unique within their decision                                                                   |
+| `decision`            | The kind declares at least one. Decision names are unique. Each declares exactly one `reason` field, listed inline, with at least one reason or `any`. `any` comes last, and once. A reason is unique within its decision. Payload field names are unique within their decision                                                                   |
 | `collect`             | Declared exactly once                                                                                                                                                                                                                                                              |
-| `precedence`          | A scoped `precedence` names a declared decision                                                                                                                                                                                                                                    |
+| `precedence`          | A scoped `precedence` names a declared decision and its declared reasons                                                                                                                                                                                                                               |
 | `exclusive`           | Each entry is a declared decision or one of its declared reasons                                                                                                                                                                                                                   |
 | `default`             | Declared at most once. Constructs a declared decision, passing a constant of the right type for every field without a default                                                                                                                                                      |
 | `conflict`            | Declared at most once, and only with `collect one`. Follows the rules of `default`                                                                                                                                                                                                 |
@@ -491,6 +540,9 @@ The rules for changing the numbers, set with `policy.WithVersion` and `policy.Wi
 | Add an enum, or a value to an enum, when no other enum declares that value              | Compatible                                                    |
 | Add a value that another enum already declares                                          | Breaking                                                      |
 | Reorder an enum's values, or declarations, fields or reasons                           | Compatible                                                    |
+| Open a reason list with `any`                                                           | Compatible                                                    |
+| Close an open reason list                                                               | Breaking                                                      |
+| Remove a reason from a list that stays open, or add one and rank it                     | Breaking in behavior, even though every policy still compiles |
 | Add a payload field with a default, or give an existing one a default                   | Compatible                                                    |
 | Remove or rename anything, including an enum or one of its values                       | Breaking                                                      |
 | Change a type, including a `string` field to an enum                                    | Breaking                                                      |
@@ -505,6 +557,7 @@ The rules for changing the numbers, set with `policy.WithVersion` and `policy.Wi
 - A name a newer kind adds that collides with a document's own name is resolved by the document's pin; see [Identifiers](/reference/policy-files/#identifiers). That includes an enum value.
 - Adding a value that another enum already declares makes a bare use without context, such as `let t = standard`, ambiguous, whatever the document's pin; the fix is the qualified form, `Tier.standard`. A new enum whose values overlap an existing enum's counts too. A value no enum of the old kind declares isn't in any policy yet, so two new enums may share it.
 - Ranking a new decision or reason anywhere in a `precedence` is part of adding it, and compatible: no policy written against the old kind constructs it.
+- An [open list](#open-reason-lists) is the exception. A policy may already construct a reason the kind then declares, or still construct one the kind stops declaring. The policy compiles either way, but the reason moves between its declared rank and the place below every declared reason.
 - Removing an `exclusive` set lets evaluations that failed with a conflict return both outcomes, so it's breaking in behavior, like adding one.
 - A document reads the payload fields the host's kind declares now, whatever its pin, including through [`outcome.<decision>`](/reference/expressions/#candidates) in an assert. Payload fields aren't in the namespace, so adding one never collides with a policy's names.
 

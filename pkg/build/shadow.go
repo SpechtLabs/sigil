@@ -16,7 +16,7 @@ const (
 )
 
 // root is a shadow value the builder resolves field addresses against:
-// the input of a document, the variable of a quantifier or filter, or the
+// the input of a document, the variable of a quantifier, filter or collect, or the
 // argument of the function given to Sel. Its pointer-to-struct fields are
 // allocated, so the address of any field below it can be taken.
 type root struct {
@@ -50,12 +50,13 @@ type selNode struct {
 	s Site
 }
 
-// binderNode is a quantifier or a filter.
+// binderNode is a quantifier, a filter or a collect.
 type binderNode struct {
 	rng, body node
 	r         *root
 	s         Site
-	op        ast.Op // OpAny, OpAll, or OpInvalid for a filter
+	op        ast.Op // OpAny, OpAll, or OpInvalid for a filter and a collect
+	each      bool   // a collect
 }
 
 // Field is a field of the document's input, or a quantifier's or
@@ -129,6 +130,17 @@ func All[E any](name string, xs Expr[[]E], body func(e *E) Expr[bool]) Expr[bool
 // for, in their order. The variable works as in [Any].
 func Filter[E any](name string, xs Expr[[]E], body func(e *E) Expr[bool]) Expr[[]E] {
 	return Expr[[]E]{binder(callSite("build.Filter"), ast.OpInvalid, name, xs.n, body)}
+}
+
+// Collect is `collect name in xs: value`, the list of value for every
+// element of xs, in their order. The variable works as in [Any]; value
+// may be of any one type, a struct value built with [Struct] among them.
+func Collect[E, R any](name string, xs Expr[[]E], value func(e *E) Expr[R]) Expr[[]R] {
+	n := binder(callSite("build.Collect"), ast.OpInvalid, name, xs.n, value)
+	if b, ok := n.(*binderNode); ok {
+		b.each = true
+	}
+	return Expr[[]R]{n}
 }
 
 // lower finds the field in the variables in scope, innermost first, then
@@ -226,7 +238,7 @@ func (n *binderNode) lower(l *lowerer) ast.Expr {
 	l.binders = l.binders[:len(l.binders)-1]
 	v := &ast.Ident{Name: n.r.name}
 	if n.op == ast.OpInvalid {
-		return &ast.FilterExpr{Var: v, Range: rng, Body: body}
+		return &ast.FilterExpr{Var: v, Range: rng, Body: body, Each: n.each}
 	}
 	return &ast.QuantExpr{Op: n.op, Var: v, Range: rng, Body: body}
 }
@@ -256,9 +268,9 @@ func field(s Site, p reflect.Value, t reflect.Type, mode int) node {
 	return &fieldNode{p: p, t: t, s: s, mode: mode}
 }
 
-// binder builds a quantifier or filter: it calls body with a fresh
-// shadow for the variable.
-func binder[E any](s Site, op ast.Op, name string, xs node, body func(e *E) Expr[bool]) node {
+// binder builds a quantifier, filter or collect: it calls body with a
+// fresh shadow for the variable.
+func binder[E, R any](s Site, op ast.Op, name string, xs node, body func(e *E) Expr[R]) node {
 	if msg := identError(name); msg != "" {
 		return &errNode{s.errorf("variable %s", msg)}
 	}

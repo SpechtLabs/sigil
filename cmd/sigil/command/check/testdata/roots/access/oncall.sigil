@@ -1,0 +1,5 @@
+policy access.oncall: Grant@1
+
+when "oncall" in role {
+  write(reason: oncall)
+}

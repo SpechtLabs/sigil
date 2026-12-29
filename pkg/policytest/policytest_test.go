@@ -107,3 +107,42 @@ cases:
 		policy.Params{"who": "bob"},
 		policy.Require("access.guard", policy.From(platform)))
 }
+
+// TestRunRoots runs a test file that names the roots of the kind instead
+// of one policy: every root takes part, and the host's Params reach the
+// root that declares the param.
+func TestRunRoots(t *testing.T) {
+	policytest.Run(t, Access, fstest.MapFS{
+		"names.sigil": {Data: []byte("module access.names\n\npub let banned = \"mallory\"\n")},
+		"guard.sigil": {Data: []byte(`policy access.guard: Access@1
+
+use access.names.{banned}
+
+when user.name == banned {
+  deny(reason: banned)
+}
+`)},
+		"team.sigil": {Data: []byte(`policy access.team: Access@1
+
+param who: string
+
+when owner(resource) == who {
+  allow(reason: team_member, ttl: 15m)
+}
+`)},
+		"roots_test.yaml": {Data: []byte(`roots: Access
+cases:
+  - name: one root allows
+    input: {user: {name: ada}, resource: vault}
+    expect: {decision: allow, reason: team_member, payload: {ttl: 15m}}
+  - name: another root denies, and outranks it
+    input: {user: {name: mallory}, resource: vault}
+    expect: {decision: deny, reason: banned}
+  - name: a case's stub reaches every root
+    input: {user: {name: ada}, resource: vault}
+    stubs:
+      owner: {returns: bob}
+    expect: {decision: deny, reason: no_rule_matched}
+`)},
+	}, policy.Params{"who": "ada"})
+}

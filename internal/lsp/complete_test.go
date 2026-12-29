@@ -33,10 +33,10 @@ func TestComplete(t *testing.T) {
 		{name: "kind being typed", src: "policy p: Dep<|>", want: []string{"DeployApproval"}, exact: true},
 		{name: "kind's version", src: "policy p: DeployApproval@<|>", want: []string{"2"}, exact: true},
 		{name: "policy name", src: "policy pay<|>", exact: true},
-		{name: "statement at the top", src: head + "<|>", want: []string{"guardrails", "assert", "let", "param", "pub let", "use", "when"}, not: []string{"deny", "review", "service"}, exact: true},
+		{name: "statement at the top", src: head + "<|>", want: []string{"guardrails", "assert", "let", "match", "param", "pub let", "use", "when"}, not: []string{"deny", "review", "service"}, exact: true},
 		{name: "statement after a let", src: head + "let a = service.name\n<|>", want: []string{"guardrails", "when"}, not: []string{"use"}},
 		{name: "statement after a rule", src: head + "when cleared {\n  deny(reason: not_eligible)\n}\n<|>", want: []string{"guardrails", "when"}},
-		{name: "statement in a body", src: head + "when cleared {\n  <|>\n}", want: []string{"approve", "deny", "guardrails", "review", "assert", "let", "when"}, not: []string{"param", "use"}, exact: true},
+		{name: "statement in a body", src: head + "when cleared {\n  <|>\n}", want: []string{"approve", "deny", "guardrails", "review", "assert", "let", "match", "when"}, not: []string{"param", "use"}, exact: true},
 		{name: "statement after a constructor", src: head + "when cleared {\n  deny(reason: not_eligible)\n  <|>\n}", want: []string{"approve", "deny"}},
 		{name: "statement in a module", file: "common.sigil", src: "module deploy.common: DeployApproval@2\n\n<|>", want: []string{"let", "pub let", "use"}, exact: true},
 		{name: "use path", src: "policy payments.production: DeployApproval@2\n\nuse <|>", want: []string{"deploy.common", "deploy.guardrails"}, exact: true},
@@ -243,6 +243,109 @@ func TestCompleteDetails(t *testing.T) {
 	}
 }
 
+// TestCompleteMatch completes in a match, in a struct value and in a
+// collect. want lists labels that must be offered, in the order offered;
+// exact makes it the whole list. not lists labels that must not be.
+func TestCompleteMatch(t *testing.T) {
+	statements := []string{"approve", "deny", "guardrails", "review", "assert", "let", "match", "when"}
+	single := []string{"approve", "deny", "guardrails", "review", "assert"}
+	notPattern := []string{"any", "all", "filter", "collect", "not", "approve", "deny", "let", "when", "match", "=>", "if"}
+	tests := []struct {
+		name  string
+		src   string
+		want  []string
+		not   []string
+		exact bool
+	}{
+		{name: "the subject", src: "match <|>", want: []string{"cleared", "actor", "environment", "service"}, not: []string{"deny", "let", "_"}},
+		{name: "a field of the subject", src: "match service.<|>", want: []string{"labels", "name", "owners", "tier"}, exact: true},
+		{name: "a pattern of a string", src: "match environment {\n  <|>\n}", want: []string{`""`, "actor.name", "service.name", "like", "matches", "in", "not in", "==", "!=", "cleared", "_"}, not: append([]string{"environment", "<", "and"}, notPattern...)},
+		{name: "a pattern of an enum", src: "match service.tier {\n  <|>\n}", want: []string{"critical", "internal", "Tier.standard", "==", "!=", "in", "not in", "_"}, not: append([]string{"service.tier", "like"}, notPattern...)},
+		{name: "a pattern of a duration", src: "match release.soak {\n  <|>\n}", want: []string{"1h", "<", "<=", ">", ">=", "==", "!=", "in", "not in", "_"}, not: append([]string{"+", "-", "like"}, notPattern...)},
+		{name: "a pattern of a subject not worked out", src: "match nope {\n  <|>\n}", want: []string{"cleared", "_"}, not: notPattern},
+		{name: "a pattern being typed", src: "match environment {\n  li<|>\n}", want: []string{"like"}, exact: true},
+		{name: "the next arm's pattern", src: "match service.tier {\n  critical => deny(reason: not_eligible)\n  <|>\n}", want: []string{"critical", "internal", "Tier.standard", "==", "_"}, not: notPattern},
+		{name: "a pattern after an arm in braces", src: "match service.tier {\n  critical => {\n    deny(reason: not_eligible)\n  }\n  <|>\n}", want: []string{"critical", "internal", "Tier.standard", "==", "_"}, not: notPattern},
+		{name: "a pattern after an invocation", src: "match service.tier {\n  critical => guardrails()\n  <|>\n}", want: []string{"critical", "_"}, not: notPattern},
+		{name: "a pattern after an assert", src: "match service.tier {\n  critical => assert(\"x\", cleared)\n  <|>\n}", want: []string{"critical", "_"}, not: notPattern},
+		{name: "after a pattern's operator", src: "match environment {\n  like <|>\n}", want: []string{`""`, "actor.name", "service.name", "cleared"}, not: []string{"environment", "_", "deny", "=>"}},
+		{name: "after a two-word operator", src: "match service.tier {\n  not in <|>\n}", want: []string{"[]", "cleared"}, not: []string{"_", "=>"}},
+		{name: "a list pattern's element", src: "match service.tier {\n  in [<|>\n}", want: []string{"critical", "internal", "Tier.standard"}, not: []string{"_", "[]"}},
+		{name: "after a pattern", src: "match environment {\n  \"a\" <|>\n}", want: []string{"=>", "if"}, exact: true},
+		{name: "after a pattern with an operator", src: "match environment {\n  like \"a*\" <|>\n}", want: []string{"=>", "if"}, exact: true},
+		{name: "after a wildcard", src: "match environment {\n  _ <|>\n}", want: []string{"=>", "if"}, exact: true},
+		{name: "after a list pattern", src: "match environment {\n  in [\"a\", \"b\"] <|>\n}", want: []string{"=>", "if"}, exact: true},
+		{name: "a guard", src: "match environment {\n  \"a\" if <|>\n}", want: []string{"cleared", "owns_service", "release.hotfix", "all", "any", "false", "not", "present", "true", "actor"}, not: []string{"deny", "_", "=>"}},
+		{name: "after a guard's operand", src: "match environment {\n  \"a\" if cleared <|>\n}", want: []string{"and", "or", "xor", "==", "!=", "=>"}, exact: true},
+		{name: "after a guard's operator", src: "match environment {\n  \"a\" if release.soak > <|>\n}", want: []string{"1h", "cleared"}, not: []string{"release.soak", "=>"}},
+		{name: "a guard's field", src: "match environment {\n  \"a\" if service.<|>\n}", want: []string{"labels", "name", "owners", "tier"}, exact: true},
+		{name: "after the arrow", src: "match environment {\n  \"a\" => <|>\n}", want: single, exact: true},
+		{name: "after a guard's arrow", src: "match environment {\n  \"a\" if cleared => <|>\n}", want: single, exact: true},
+		{name: "a statement being typed after the arrow", src: "match environment {\n  \"a\" => de<|>\n}", want: []string{"deny"}, exact: true},
+		{name: "an arm in braces", src: "match environment {\n  \"a\" => {\n    <|>\n  }\n}", want: statements, exact: true},
+		{name: "an arm in braces after a let", src: "match environment {\n  \"a\" => {\n    let x = 1\n    <|>\n  }\n}", want: statements, exact: true},
+		{name: "a match in an arm", src: "match environment {\n  \"a\" => {\n    match service.tier {\n      <|>", want: []string{"critical", "internal", "Tier.standard", "==", "_"}, not: notPattern},
+		{name: "a match in a rule", src: "when cleared {\n  match environment {\n    \"a\" => <|>", want: single, exact: true},
+		{name: "a constructor's reason in an arm", src: "match environment {\n  \"a\" => deny(reason: <|>", want: []string{"no_rule_matched", "not_eligible", "soak_too_short"}, exact: true},
+		{name: "a constructor's arguments in an arm", src: "match environment {\n  \"a\" => review(<|>", want: []string{"approvers", "reason", "tier"}, exact: true},
+		{name: "an invocation's arguments in an arm", src: "match environment {\n  \"a\" => guardrails(<|>", want: []string{"min_soak"}, exact: true},
+		{name: "a call in a pattern", src: "match environment {\n  split(<|>", want: []string{`""`, "environment"}, not: []string{"reason"}},
+		{name: "a statement after a match", src: "match environment {\n  \"a\" => deny(reason: not_eligible)\n}\n<|>", want: []string{"guardrails", "assert", "let", "match", "param", "pub let", "when"}, exact: true},
+		{name: "a let's value after a match", src: "match environment {\n  _ => deny(reason: not_eligible)\n}\nlet x = service.<|>", want: []string{"labels", "name", "owners", "tier"}, exact: true},
+		{name: "a struct type", src: "let a = Act<|>", want: []string{"Actor"}, exact: true},
+		{name: "struct types among operands", src: "let a = <|>", want: []string{"Actor", "Release", "Service", "Ticket"}},
+		{name: "no struct type in a param's default", src: "param p: string = <|>", not: []string{"Actor", "Ticket"}},
+		{name: "no struct type in an invocation", src: "guardrails(min_soak: <|>", not: []string{"Actor", "Ticket"}},
+		{name: "a struct value's fields", src: "let a = Actor(<|>", want: []string{"name", "roles", "teams"}, exact: true},
+		{name: "a struct value's field being typed", src: "let a = Actor(ro<|>", want: []string{"roles"}, exact: true},
+		{name: "a struct value's next field", src: "let a = Actor(name: \"x\", <|>", want: []string{"roles", "teams"}, exact: true},
+		{name: "a struct value's field value", src: "let a = Actor(name: <|>", want: []string{`""`, "environment", "actor.name", "service.name"}, not: []string{"roles", "teams"}},
+		{name: "a struct value's list field", src: "let a = Actor(name: \"x\", roles: <|>", want: []string{"[]", "split", "actor.roles"}},
+		{name: "a struct value in a list", src: "let a = [Ticket(id: \"x\", <|>", want: []string{"approved"}, exact: true},
+		{name: "a struct value's bool field", src: "let a = [Ticket(id: \"x\", approved: <|>", want: []string{"cleared", "owns_service", "release.hotfix"}},
+		{name: "a struct value in a field's value", src: "let a = Actor(name: split(<|>", want: []string{`""`, "environment"}, not: []string{"roles"}},
+		{name: "a host function's arguments aren't fields", src: "let a = split(<|>", want: []string{`""`, "environment"}, not: []string{"name"}},
+		{name: "collect", src: "let a = <|>", want: []string{"collect", "filter"}},
+		{name: "a collect's list", src: "let a = collect t in <|>", want: []string{"cleared", "actor", "changes"}},
+		{name: "a collect's body", src: "let a = collect t in actor.teams: <|>", want: []string{"t", "cleared", "actor"}},
+		{name: "a collect's body over structs", src: "let a = collect c in changes: c.<|>", want: []string{"hotfix", "risk", "soak"}, exact: true},
+		{name: "a collect in a payload field", src: "when cleared {\n  review(reason: service_owner, approvers: collect o in service.owners: <|>", want: []string{"o", "cleared"}, not: []string{"reason", "tier"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			v, offset := viewOf(t, "production.sigil", head+tt.src)
+			items, _, _ := v.complete(offset)
+			var got []string
+			for _, it := range items {
+				got = append(got, it.label)
+			}
+			for _, label := range tt.not {
+				if slices.Contains(got, label) {
+					t.Errorf("offered %q: %v", label, got)
+				}
+			}
+			if tt.exact {
+				if !slices.Equal(got, tt.want) {
+					t.Errorf("completions = %v, want %v", got, tt.want)
+				}
+				return
+			}
+			at := -1
+			for _, label := range tt.want {
+				i := slices.Index(got, label)
+				if i < 0 {
+					t.Errorf("didn't offer %q: %v", label, got)
+					continue
+				}
+				if i < at {
+					t.Errorf("offered %q out of order: %v", label, got)
+				}
+				at = i
+			}
+		})
+	}
+}
+
 // TestCompleteExpected completes an operand where the context expects a
 // type, and checks the labels offered first, in order, and the one
 // preselected: what has the type comes first, then the rest.
@@ -270,7 +373,7 @@ func TestCompleteExpected(t *testing.T) {
 		{name: "an index of a map", src: "when service.labels[<|>", first: []string{`""`, "environment"}, best: `""`},
 		{name: "an index of a list", src: "when changes[<|>", first: []string{"cleared"}},
 		{name: "a lookup on the left", src: `when service.labels["a"] == <|>`, first: []string{`""`, "environment"}, best: `""`},
-		{name: "an optional on the left", src: "when ticket ?? <|>", first: []string{"cleared"}, not: []string{"ticket"}},
+		{name: "an optional on the left", src: "when ticket ?? <|>", first: []string{"Ticket", "cleared"}, best: "Ticket", not: []string{"ticket"}},
 		{name: "a pattern", src: "when environment like <|>", first: []string{`""`, "actor.name", "service.name"}, best: `""`, not: []string{"environment"}},
 		{name: "a host function argument", src: "when split(<|>", first: []string{`""`, "environment", "actor.name", "service.name", "cleared"}, best: `""`},
 		{name: "a second host function argument", src: "when split(environment, <|>", first: []string{`""`, "environment"}, best: `""`},
@@ -395,6 +498,11 @@ func TestCompleteSnippets(t *testing.T) {
 		{name: "a duration", src: "when release.soak > <|>", label: "1h", snippet: "${1:1}${2:h}"},
 		{name: "a string", src: "when environment == <|>", label: `""`, snippet: `"$0"`},
 		{name: "a list", src: "when environment in <|>", label: "[]", snippet: "[$0]"},
+		{name: "match", src: "<|>", label: "match", snippet: "match ${1:environment} {\n\t${2:_} => {\n\t\t$0\n\t}\n}"},
+		{name: "match in a body", src: "when cleared {\n  <|>", label: "match", snippet: "match ${1:environment} {\n\t${2:_} => {\n\t\t$0\n\t}\n}"},
+		{name: "collect", src: "let x = <|>", label: "collect", snippet: "collect ${1:x} in ${2:changes}: ${3:x}"},
+		{name: "a struct value", src: "let x = <|>", label: "Ticket", snippet: "Ticket(id: ${1:\"\"}, approved: ${2:false})"},
+		{name: "a constructor after an arrow", src: "match environment {\n  _ => <|>", label: "deny", snippet: "deny(reason: ${1:not_eligible})"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
