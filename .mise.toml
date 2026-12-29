@@ -252,6 +252,11 @@ description = "Build the documentation website (the docs workflow's second job)"
 depends = ["docs-roadmap"]
 run = "cd docs && bun install --frozen-lockfile && bun run build"
 
+[tasks.docs-check]
+description = "Open every built documentation page in Chrome and fail on script errors (CHROME= sets the path)"
+dir = "docs"
+run = "bun check-pages.ts"
+
 # The WebAssembly module (cmd/sigil-wasm): the CLI's engine as a wasip1
 # reactor, which bindings/typescript and the docs playground load. -s -w and
 # -trimpath keep it small and free of local paths.

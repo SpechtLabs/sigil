@@ -21,8 +21,8 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # Skip the parts for pull requests that only touch documentation; the docs
-  # workflow covers those. The filter excludes rather than lists, so a new
+  # Skip the parts for pull requests that only touch documentation, and the
+  # docs job for those that can't change the website. The filter excludes rather than lists, so a new
   # source directory or config file runs CI by default. Nothing under docs/ is
   # YAML, and the docs workflow yamllints roadmap.yml, so yamllint loses
   # nothing. A manual run always runs everything.
@@ -34,6 +34,7 @@ jobs:
       pull-requests: read
     outputs:
       code: ${{ steps.files.outputs.code }}
+      docs: ${{ steps.files.outputs.docs }}
     steps:
       - name: List the pull request's files
         id: files
@@ -44,18 +45,30 @@ jobs:
         run: |
           set -euo pipefail
           if [ -z "$PR" ]; then
-            echo "code=true" >> "$GITHUB_OUTPUT"
+            printf 'code=true\ndocs=true\n' >> "$GITHUB_OUTPUT"
             exit 0
           fi
           code=false
+          docs=false
           while IFS= read -r file; do
             case "$file" in
               docs/* | *.md | LICENSE | roadmap.yml) ;;
               *) code=true ;;
             esac
+            case "$file" in
+              # The docs highlight ```sigil fences with the VS Code extension's
+              # grammar.
+              docs/* | editors/vscode/syntaxes/* | .markdownlint-cli2.yaml | roadmap.yml | .mise.toml | .github/workflows/docs*.yaml | .github/workflows/ci.yaml) docs=true ;;
+            esac
           done < <(gh api --paginate "repos/$REPO/pulls/$PR/files" --jq '.[].filename')
-          echo "code=$code" >> "$GITHUB_OUTPUT"
-          echo "Runs the CI parts: $code"
+          printf 'code=%s\ndocs=%s\n' "$code" "$docs" >> "$GITHUB_OUTPUT"
+          echo "Runs the CI parts: $code, the docs: $docs"
+
+  docs:
+    name: Docs
+    needs: changes
+    if: needs.changes.outputs.docs == 'true'
+    uses: ./.github/workflows/docs.yaml
 
   go:
     name: Go
@@ -101,7 +114,7 @@ jobs:
   passed:
     name: CI passed
     if: always()
-    needs: [changes, go, wasm, examples, fuzz-and-bench, editors]
+    needs: [changes, docs, go, wasm, examples, fuzz-and-bench, editors]
     runs-on: ubuntu-latest
     steps:
       - name: Check every job's result
