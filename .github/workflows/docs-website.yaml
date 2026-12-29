@@ -17,29 +17,8 @@ on:
       - .markdownlint-cli2.yaml
       - roadmap.yml
       - .mise.toml
+      - .github/workflows/docs.yaml
       - .github/workflows/docs-website.yaml
-  pull_request:
-    types: [opened, synchronize, reopened]
-    branches:
-      - main
-    paths:
-      - docs/**
-      # The docs highlight ```sigil fences with the VS Code extension's grammar.
-      - editors/vscode/syntaxes/**
-      - .markdownlint-cli2.yaml
-      - roadmap.yml
-      - .mise.toml
-      - .github/workflows/docs-website.yaml
-
-# Each job installs the tools it needs with mise-action's install_args. Without
-# this, `mise run` installs every tool in .mise.toml first, gopls and delve
-# included, which makes each job wait on (and fail with) the module proxy for
-# tools it never runs.
-env:
-  MISE_TASK_RUN_AUTO_INSTALL: "false"
-  # mise itself, pinned; go.yaml explains why.
-  # renovate: datasource=github-releases depName=jdx/mise extractVersion=^v(?<version>.+)$
-  MISE_VERSION: 2026.11.15
 
 permissions:
   contents: read
@@ -49,67 +28,14 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  md:
-    name: Markdown
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      # Runs the markdownlint-cli2 and yamllint pinned in .mise.toml, so local
-      # and CI agree. markdownlint-cli2 is an npm package, and mise installs it
-      # with the node .mise.toml pins, so node comes first.
-      - name: Set up mise
-        uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
-        with:
-          version: ${{ env.MISE_VERSION }}
-          install_args: node markdownlint-cli2 yamllint
-
-      - name: Lint docs
-        run: mise run docs-lint
-
   build:
-    name: Build (Docs)
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Set up mise
-        uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
-        with:
-          version: ${{ env.MISE_VERSION }}
-          # docs-build renders roadmap.yml before building the site.
-          install_args: bun github:SierraSoftworks/roadmap
-
-      - name: Build
-        run: mise run docs-build
-        env:
-          # Authenticates the build-time GitHub API calls for the contributors
-          # and releases sections.
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-      # Renovate merges updates of the docs by itself, and a build that
-      # succeeds can still show visitors a blank page.
-      - name: Open every page in Chrome
-        run: mise run docs-check
-
-      - name: Upload Artifacts
-        # Only the deploy job consumes this, and it runs on push, dispatch and
-        # schedule.
-        if: github.event_name != 'pull_request'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: docs
-          path: docs/.vuepress/dist
-          retention-days: 1
+    name: Docs
+    uses: ./.github/workflows/docs.yaml
 
   deploy-static-pages:
     name: Deploy
     runs-on: ubuntu-latest
-    needs:
-      - build
-      - md
+    needs: build
     if: github.event_name == 'workflow_dispatch' || github.event_name == 'push' || github.event_name == 'schedule'
     permissions:
       id-token: write
