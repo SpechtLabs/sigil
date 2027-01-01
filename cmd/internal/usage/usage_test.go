@@ -7,6 +7,7 @@ import (
 
 	"github.com/sierrasoftworks/humane-errors-go"
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 
 	"github.com/spechtlabs/sigil/cmd/internal/output"
 	"github.com/spechtlabs/sigil/cmd/internal/usage"
@@ -143,11 +144,16 @@ func TestInvalidValueWithoutAdvice(t *testing.T) {
 	r.SetArgs(args)
 	r.SetOut(&strings.Builder{})
 	r.SetErr(&strings.Builder{})
-	err := usage.Humanize(r, args, r.Execute())
+	raw := r.Execute()
+	var invalid *pflag.InvalidValueError
+	if !errors.As(raw, &invalid) || errors.Unwrap(invalid) == nil {
+		t.Fatalf("Execute() = %v, want a pflag.InvalidValueError with a cause", raw)
+	}
+	err := usage.Humanize(r, args, raw)
 	if err == nil || err.Error() != `"x" isn't a valid value for --n` {
 		t.Fatalf("Humanize() = %v", err)
 	}
-	if len(err.Advice()) == 0 || !strings.Contains(err.Advice()[0], "invalid syntax") {
-		t.Errorf("advice = %v, want the parse error first", err.Advice())
+	if cause := errors.Unwrap(invalid).Error(); len(err.Advice()) == 0 || err.Advice()[0] != cause {
+		t.Errorf("advice = %v, want the parse error %q first", err.Advice(), cause)
 	}
 }

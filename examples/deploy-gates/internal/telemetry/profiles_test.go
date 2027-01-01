@@ -111,7 +111,7 @@ func TestProfilingUploadsAllTypesAndRestoresSampling(t *testing.T) {
 	defer mu.Unlock()
 	for _, name := range []string{
 		"cpu", "alloc_objects", "alloc_space", "inuse_objects", "inuse_space",
-		"goroutines", "mutex_count", "mutex_duration", "block_count", "block_duration", "goroutine_leak",
+		"goroutine", "mutex_count", "mutex_duration", "block_count", "block_duration", "goroutine_leak",
 	} {
 		if !uploaded[name] {
 			t.Errorf("profile %s was not uploaded; got %v", name, uploaded)
