@@ -806,3 +806,249 @@ assert("approved", outcome == approve.release_manager or service.tier == Tier.cr
           right: (selector_expression
             operand: (identifier)
             field: (identifier)))))))
+
+================================================================================
+Collects
+================================================================================
+
+policy p: K@1
+
+let a = collect n in names: n + "-zdr"
+let b = collect s in steps: s.upstream
+let c = "x" in (collect s in (filter t in steps: t.until > 50): s.upstream)
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (policy_document
+    header: (policy_header
+      name: (policy_name
+        (identifier))
+      kind: (identifier)
+      version: (integer))
+    (let_statement
+      name: (identifier)
+      value: (collect_expression
+        variable: (identifier)
+        range: (identifier)
+        body: (binary_expression
+          left: (identifier)
+          right: (string
+            (string_content)))))
+    (let_statement
+      name: (identifier)
+      value: (collect_expression
+        variable: (identifier)
+        range: (identifier)
+        body: (selector_expression
+          operand: (identifier)
+          field: (identifier))))
+    (let_statement
+      name: (identifier)
+      value: (binary_expression
+        left: (string
+          (string_content))
+        right: (parenthesized_expression
+          (collect_expression
+            variable: (identifier)
+            range: (parenthesized_expression
+              (filter_expression
+                variable: (identifier)
+                range: (identifier)
+                body: (binary_expression
+                  left: (selector_expression
+                    operand: (identifier)
+                    field: (identifier))
+                  right: (integer))))
+            body: (selector_expression
+              operand: (identifier)
+              field: (identifier))))))))
+
+================================================================================
+A collect body takes every and and or after it
+================================================================================
+
+policy p: K@1
+
+let a = collect g in grants: g.active and g.scope == "prod" or g.root
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (policy_document
+    header: (policy_header
+      name: (policy_name
+        (identifier))
+      kind: (identifier)
+      version: (integer))
+    (let_statement
+      name: (identifier)
+      value: (collect_expression
+        variable: (identifier)
+        range: (identifier)
+        body: (binary_expression
+          left: (binary_expression
+            left: (selector_expression
+              operand: (identifier)
+              field: (identifier))
+            right: (binary_expression
+              left: (selector_expression
+                operand: (identifier)
+                field: (identifier))
+              right: (string
+                (string_content))))
+          right: (selector_expression
+            operand: (identifier)
+            field: (identifier)))))))
+
+================================================================================
+Struct values
+================================================================================
+
+policy p: K@1
+
+let a = Step(upstream: "bedrock", until: 80)
+let b = Step(upstream: "bedrock",)
+let c = [Step(upstream: model, tags: []), first]
+let d = Step(upstream: "a", inner: Inner(type: x, in: 1)).upstream
+let e = collect n in names: Step(upstream: n, tags: [n])
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (policy_document
+    header: (policy_header
+      name: (policy_name
+        (identifier))
+      kind: (identifier)
+      version: (integer))
+    (let_statement
+      name: (identifier)
+      value: (struct_expression
+        type: (type_identifier)
+        fields: (struct_fields
+          (named_argument
+            name: (identifier)
+            value: (string
+              (string_content)))
+          (named_argument
+            name: (identifier)
+            value: (integer)))))
+    (let_statement
+      name: (identifier)
+      value: (struct_expression
+        type: (type_identifier)
+        fields: (struct_fields
+          (named_argument
+            name: (identifier)
+            value: (string
+              (string_content))))))
+    (let_statement
+      name: (identifier)
+      value: (list_literal
+        (struct_expression
+          type: (type_identifier)
+          fields: (struct_fields
+            (named_argument
+              name: (identifier)
+              value: (identifier))
+            (named_argument
+              name: (identifier)
+              value: (list_literal))))
+        (identifier)))
+    (let_statement
+      name: (identifier)
+      value: (selector_expression
+        operand: (struct_expression
+          type: (type_identifier)
+          fields: (struct_fields
+            (named_argument
+              name: (identifier)
+              value: (string
+                (string_content)))
+            (named_argument
+              name: (identifier)
+              value: (struct_expression
+                type: (type_identifier)
+                fields: (struct_fields
+                  (named_argument
+                    name: (identifier)
+                    value: (identifier))
+                  (named_argument
+                    name: (identifier)
+                    value: (integer)))))))
+        field: (identifier)))
+    (let_statement
+      name: (identifier)
+      value: (collect_expression
+        variable: (identifier)
+        range: (identifier)
+        body: (struct_expression
+          type: (type_identifier)
+          fields: (struct_fields
+            (named_argument
+              name: (identifier)
+              value: (identifier))
+            (named_argument
+              name: (identifier)
+              value: (list_literal
+                (identifier)))))))))
+
+================================================================================
+A name before parentheses without a named field is a call
+================================================================================
+
+policy p: K@1
+
+let a = now()
+let b = f(x, y)
+let c = f((x), {a: 1})
+let d = f(Step(upstream: x), g(y))
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (policy_document
+    header: (policy_header
+      name: (policy_name
+        (identifier))
+      kind: (identifier)
+      version: (integer))
+    (let_statement
+      name: (identifier)
+      value: (call_expression
+        function: (identifier)
+        arguments: (arguments)))
+    (let_statement
+      name: (identifier)
+      value: (call_expression
+        function: (identifier)
+        arguments: (arguments
+          (identifier)
+          (identifier))))
+    (let_statement
+      name: (identifier)
+      value: (call_expression
+        function: (identifier)
+        arguments: (arguments
+          (parenthesized_expression
+            (identifier))
+          (map_literal
+            (map_entry
+              key: (identifier)
+              value: (integer))))))
+    (let_statement
+      name: (identifier)
+      value: (call_expression
+        function: (identifier)
+        arguments: (arguments
+          (struct_expression
+            type: (type_identifier)
+            fields: (struct_fields
+              (named_argument
+                name: (identifier)
+                value: (identifier))))
+          (call_expression
+            function: (identifier)
+            arguments: (arguments
+              (identifier))))))))

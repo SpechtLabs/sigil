@@ -61,6 +61,7 @@ func FuzzGenerate(f *testing.F) {
 	f.Add([]byte{5, 4, 3, 2, 1, 0}, "error chan time Funcs NewKind x x_data", int64(-9223372036854775808), "\"\n世界", true)
 	f.Add([]byte{3, 3, 6, 6}, "_1 _ __ a__b A_B ab", int64(0), "", false)
 	f.Add([]byte{}, "", int64(1), "x", true)
+	f.Add([]byte{2, 2, 2}, "route any_reason AnyReason", int64(3), "open", false)
 	f.Fuzz(func(t *testing.T, shape []byte, words string, n int64, s string, all bool) {
 		k := fuzzKind(shape, words, n, s, all)
 		if k.Validate(nil) != nil {
@@ -151,6 +152,9 @@ func fuzzKind(shape []byte, words string, n int64, s string, all bool) *kind.Kin
 		Default:   &kind.Default{Decision: deny.Name, Reason: deny.Reasons[0], Args: map[string]any{}},
 		Conflict:  &kind.Default{Decision: deny.Name, Reason: deny.Reasons[2], Args: map[string]any{}},
 	}
+	// Open reason lists, from the inputs the corpus already has: the
+	// generated NewDecision then takes policy.AnyReason.
+	deny.Open, allow.Open = n&1 == 1, len(shape)%2 == 1
 	k.Precedence = decisionNames(k)
 	if all {
 		k.Collect, k.Default, k.Conflict = kind.CollectAll, nil, nil

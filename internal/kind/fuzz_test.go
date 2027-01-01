@@ -18,6 +18,7 @@ func FuzzKindRoundTrip(f *testing.F) {
 	f.Add([]byte{0, 1, 2, 3, 4, 5}, int64(42), "hello", false)
 	f.Add([]byte{5, 4, 3, 2, 1}, int64(-9223372036854775808), "\x00\xff", true)
 	f.Add([]byte{4, 3, 0, 3}, int64(2), "critical", false)
+	f.Add([]byte{1, 2, 3}, int64(7), "open", true)
 	f.Fuzz(func(t *testing.T, shape []byte, n int64, s string, all bool) {
 		level := &types.Enum{Name: "Level", Values: []string{"low", "high", "critical"}}
 		pick := constant.EnumValue(level.Values[uint64(n)%uint64(len(level.Values))])
@@ -60,6 +61,10 @@ func FuzzKindRoundTrip(f *testing.F) {
 			Default:    &kind.Default{Decision: "deny", Reason: "fallback", Args: map[string]any{}},
 			Conflict:   &kind.Default{Decision: "allow", Reason: "ok", Args: map[string]any{"count": n, "text": s, "floor": pick}},
 		}
+		// Open reason lists, with and without a ranking of the declared
+		// reasons, derived from the inputs the corpus already has.
+		k.Decisions[0].Open = n&1 == 1
+		k.Decisions[1].Open = len(shape)%2 == 1
 		if all {
 			k.Collect, k.Precedence, k.Default, k.Conflict = kind.CollectAll, nil, nil, nil
 		}

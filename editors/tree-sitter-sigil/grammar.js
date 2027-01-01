@@ -14,9 +14,9 @@
 /// <reference types="tree-sitter-cli/dsl" />
 // @ts-check
 
-// Binding powers, lowest first, as in internal/parser/expr.go. A quantifier
-// or a filter takes a full expression as its body, so it reduces below
-// every infix operator: `any r in xs: a and b` is one quantifier.
+// Binding powers, lowest first, as in internal/parser/expr.go. A quantifier,
+// a filter or a collect takes a full expression as its body, so it reduces
+// below every infix operator: `any r in xs: a and b` is one quantifier.
 const PREC = {
   binder: -1,
   or: 1,
@@ -32,9 +32,11 @@ const PREC = {
 // The reserved words of the language (docs/reference/lexical.md), but for
 // `true`, `false` and `outcome`, which are rules of their own. `reason`,
 // `accepts`, `min`, `max`, `list` and `map` aren't reserved: each means
-// something in one place and is a name everywhere else.
+// something in one place and is a name everywhere else, and so is the `_`
+// of a match's wildcard arm.
 const KEYWORDS = [
   'policy', 'module', 'use', 'as', 'param', 'let', 'pub', 'when', 'assert',
+  'match', 'if',
   'kind', 'version', 'enum', 'type', 'input', 'fn', 'decision',
   'precedence', 'collect', 'default', 'conflict',
   'and', 'or', 'xor', 'not', 'in', 'all', 'any', 'filter',
@@ -42,7 +44,8 @@ const KEYWORDS = [
 ];
 
 // The relational operators, all at one level. `not in`, `all in`,
-// `any in`, `one in` and `exclusive in` are two tokens each.
+// `any in`, `one in` and `exclusive in` are two tokens each. A match arm's
+// pattern starts with one of them too.
 const COMPARE_OPS = [
   '==', '!=', '<', '<=', '>', '>=',
   'in', ['not', 'in'], ['all', 'in'], ['any', 'in'], ['one', 'in'], ['exclusive', 'in'],
@@ -71,6 +74,10 @@ module.exports = grammar({
     // A dotted name is followed either by more segments or by the `.{` of
     // a selective import; which one shows only after the `.`.
     [$.policy_name],
+    // A name before `(` is a host function to call or the type of a struct
+    // value; which one shows only at the first argument, where a struct
+    // value has a field's name and its `:`.
+    [$._expression, $.struct_expression],
   ],
 
   rules: {
@@ -95,7 +102,12 @@ module.exports = grammar({
 
     policy_header: $ => seq('policy', $._header_tail),
 
-    module_header: $ => seq('module', $._header_tail),
+    // A module may leave out its kind: `module gateway.names` holds
+    // constants that documents of every kind import.
+    module_header: $ => seq(
+      'module',
+      choice($._header_tail, field('name', $.policy_name)),
+    ),
 
     _header_tail: $ => seq(
       field('name', $.policy_name),
@@ -116,6 +128,7 @@ module.exports = grammar({
       $.param_statement,
       $.let_statement,
       $.when_statement,
+      $.match_statement,
       $.assert_statement,
       $.call,
     ),
@@ -169,6 +182,38 @@ module.exports = grammar({
     // A rule body. A `use` or `param` inside one is an error the parser
     // reports; the tree takes any statement.
     block: $ => seq('{', repeat($._statement), '}'),
+
+    // `match model.name { like "claude-*" => route(reason: family) }`. The
+    // arms are tried in source order, and only the first that fits applies.
+    match_statement: $ => seq(
+      'match',
+      field('subject', $._expression),
+      field('body', $.match_body),
+    ),
+
+    match_body: $ => seq('{', repeat($.match_arm), '}'),
+
+    // An arm's pattern is the wildcard `_`, a value compared with the
+    // subject for equality, or a comparison operator and its operand. The
+    // parser reads a value at the level of `??` and an operand one level
+    // above a comparison; the tree takes any expression for both.
+    match_arm: $ => seq(
+      choice(
+        field('pattern', $.wildcard),
+        seq(
+          optional(choice(...COMPARE_OPS.map(op =>
+            Array.isArray(op) ? seq(...op.map(o => field('operator', o))) : field('operator', op),
+          ))),
+          field('pattern', $._expression),
+        ),
+      ),
+      optional(seq('if', field('guard', $._expression))),
+      '=>',
+      field('body', choice($.call, $.assert_statement, $.block)),
+    ),
+
+    // The pattern that fits every subject. `_` is a name anywhere else.
+    wildcard: _ => '_',
 
     assert_statement: $ => seq(
       'assert',
@@ -304,11 +349,24 @@ module.exports = grammar({
       '}',
     ),
 
+    // `reason: a | b`, or with `any` in the last place an open list, which
+    // takes the reasons policies declare too: `reason: a | any`, or
+    // `reason: any` alone. The alternatives are written out, since the
+    // parser can't end `_alternatives` before it has seen what follows a `|`.
     reason_field: $ => seq(
       field('name', alias('reason', $.identifier)),
       ':',
-      $._alternatives,
+      choice(
+        field('open', $.any_reason),
+        seq(
+          field('value', $.identifier),
+          repeat(seq('|', field('value', $.identifier))),
+          optional(seq('|', field('open', $.any_reason))),
+        ),
+      ),
     ),
+
+    any_reason: _ => 'any',
 
     // A default ends before an operator at the level of a comparison or
     // looser, so that a field named like one, `in: string`, starts the next
@@ -394,9 +452,11 @@ module.exports = grammar({
       $.unary_expression,
       $.quantifier_expression,
       $.filter_expression,
+      $.collect_expression,
       $.selector_expression,
       $.index_expression,
       $.call_expression,
+      $.struct_expression,
       $.parenthesized_expression,
       $.list_literal,
       $.map_literal,
@@ -452,6 +512,10 @@ module.exports = grammar({
 
     filter_expression: $ => prec.right(PREC.binder, seq('filter', $._binder)),
 
+    // `collect n in names: Step(upstream: n)`, the list of the body's value
+    // for every element.
+    collect_expression: $ => prec.right(PREC.binder, seq('collect', $._binder)),
+
     _binder: $ => seq(
       field('variable', $.identifier),
       'in',
@@ -481,6 +545,21 @@ module.exports = grammar({
     arguments: $ => seq(
       '(',
       optional(seq(commaSep1($._expression), optional(','))),
+      ')',
+    ),
+
+    // A value of one of the kind's struct types, `Step(upstream: "bedrock",
+    // until: 80)`. Named fields tell it from a host function's call, so it
+    // has at least one.
+    struct_expression: $ => seq(
+      field('type', alias($.identifier, $.type_identifier)),
+      field('fields', $.struct_fields),
+    ),
+
+    struct_fields: $ => seq(
+      '(',
+      commaSep1($.named_argument),
+      optional(','),
       ')',
     ),
 

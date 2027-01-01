@@ -5,7 +5,7 @@
 #![allow(dead_code)]
 
 use serde_json::json;
-use sigil::{Decision, FnDecl, Kind, OutcomeRef, Type, host_fn};
+use sigil::{ANY_REASON, Decision, FnDecl, Kind, OutcomeRef, Type, host_fn};
 
 // examples/alert-routing: internal/routing/kind.go in the Go service.
 pub fn alert_routing() -> Kind {
@@ -205,6 +205,29 @@ pub fn minimal() -> Kind {
         )
         .decisions([&ok])
         .default_outcome(ok.reason("yes"))
+        .build()
+        .unwrap()
+}
+
+/// The decisions of [`routing`], which take reasons that policies declare:
+/// `block` declares none, and `route` declares and ranks two of its own.
+pub fn routing_decisions() -> (Decision, Decision) {
+    (
+        Decision::new("block", [ANY_REASON]),
+        Decision::new("route", ["pinned", "no_rule_matched", ANY_REASON]).field_default("target", Type::string(), json!("default")),
+    )
+}
+
+pub fn routing() -> Kind {
+    let (block, route) = routing_decisions();
+    Kind::builder("Routing")
+        .version(1)
+        .input("model", Type::string())
+        .input("pinned", Type::bool())
+        .decisions([&block, &route])
+        .rank_reasons(&route)
+        .exclusive([OutcomeRef::from(&block), OutcomeRef::from(route.reason("pinned"))])
+        .default_outcome(route.reason("no_rule_matched"))
         .build()
         .unwrap()
 }

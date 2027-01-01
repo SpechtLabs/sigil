@@ -70,14 +70,14 @@ func sprint(b *strings.Builder, n Node) {
 		sprint(b, n.Y)
 		b.WriteByte(')')
 
-	case *SelectorExpr, *IndexExpr, *CallExpr:
+	case *SelectorExpr, *IndexExpr, *CallExpr, *StructLit:
 		sprintPostfix(b, n)
 
 	case *QuantExpr:
 		sprintBinder(b, n.Op.String(), n.Var.Name, n.Range, n.Body)
 
 	case *FilterExpr:
-		sprintBinder(b, "filter", n.Var.Name, n.Range, n.Body)
+		sprintBinder(b, n.Keyword(), n.Var.Name, n.Range, n.Body)
 
 	default:
 		fmt.Fprintf(b, "<%T>", n)
@@ -131,6 +131,19 @@ func sprintPostfix(b *strings.Builder, n Node) {
 		sprint(b, n.Fun)
 		b.WriteByte('(')
 		sprintList(b, n.Args)
+		b.WriteByte(')')
+
+	case *StructLit:
+		b.WriteString(n.Type.Name)
+		b.WriteByte('(')
+		for i, f := range n.Fields {
+			if i > 0 {
+				b.WriteString(", ")
+			}
+			b.WriteString(f.Name.Name)
+			b.WriteString(": ")
+			sprint(b, f.Value)
+		}
 		b.WriteByte(')')
 	}
 }

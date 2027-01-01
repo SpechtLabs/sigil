@@ -189,6 +189,8 @@ To declare one step by step, see [Declare the enums](/guides/embed-go/#declare-t
 ### Decisions and reasons
 
 ```go
+const AnyReason = "any"
+
 func NewDecision[T any](name string, reasons ...string) Decision[T]
 
 type Decision[T any] struct{ /* unexported fields */ }
@@ -196,6 +198,8 @@ type Decision[T any] struct{ /* unexported fields */ }
 func (d Decision[T]) Name() string
 func (d Decision[T]) Reasons() []string
 func (d Decision[T]) Reason(name string) Outcome
+func (d Decision[T]) Open() bool
+func (d Decision[T]) OpenReason(name string) Outcome
 func (d Decision[T]) Match(res *Result) (T, bool)
 func (d Decision[T]) MatchAll(res *Result) []Matched[T]
 
@@ -220,8 +224,11 @@ type OutcomeRef interface{ /* unexported methods */ }
 | ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `NewDecision[T](name, reasons...)` | Declares the decision `name` with payload struct `T` and the reasons policies may construct it with. Copies `reasons`                                                                     |
 | `Decision[T].Name()`               | The decision's name as policies write it, `"approve"`                                                                                                                                     |
-| `Decision[T].Reasons()`            | The declared reasons, in declaration order, as a copy                                                                                                                                     |
-| `Decision[T].Reason(name)`         | The reason handle for one declared reason. Panics when the decision doesn't declare `name`, with the hint the checker gives for the same typo in a policy                                 |
+| `Decision[T].Reasons()`            | The declared reasons, in declaration order, as a copy, without `AnyReason`                                                                                                                                     |
+| `Decision[T].Reason(name)`         | The reason handle for one declared reason. Panics when the decision doesn't declare `name`, also when it's open, with the hint the checker gives for the same typo in a policy                                 |
+| `AnyReason`                        | Passed among the reasons of `NewDecision`, opens the decision: policies may name reasons of their own. It isn't a reason itself                                                           |
+| `Decision[T].Open()`               | Whether the decision was declared with `AnyReason`                                                                                                                                        |
+| `Decision[T].OpenReason(name)`     | The reason handle for any reason a policy can write on an open decision, declared or not. Panics when the decision isn't open, or when `name` isn't a plain identifier                    |
 | `Decision[T].Match`, `.MatchAll`   | Typed matching; see [Typed matching](#typed-matching)                                                                                                                                     |
 | `Outcome.Decision()`               | The name of the handle's decision, `"deny"`                                                                                                                                               |
 | `Outcome.Name()`                   | The reason's name, `"no_rule_matched"`                                                                                                                                                    |
@@ -261,7 +268,46 @@ policy: decision deny has no reason "no_rule_mached" (did you mean "no_rule_matc
 decisions deployer and release_manager share payload type access.GrantData (give each decision its own payload type, like `type ReleaseManagerData GrantData`, which keeps its fields, so a type switch on the result tells them apart)
 ```
 
-Why reasons are declared names: [Decisions and reasons](/understanding/decisions/).
+A decision whose [reason list is open](/reference/kind-files/#open-reason-lists) takes `policy.AnyReason` among its reasons, in any place:
+
+```go
+var (
+	Block = policy.NewDecision[policy.None]("block", policy.AnyReason)
+	Route = policy.NewDecision[RouteData]("route", "pinned", "no_rule_matched", policy.AnyReason)
+)
+
+var (
+	Pinned        = Route.Reason("pinned")
+	NoRuleMatched = Route.Reason("no_rule_matched")
+)
+```
+
+- `Reasons()` lists what the kind declares: `pinned` and `no_rule_matched` for `Route`, nothing for `Block`.
+- `Reason` stays strict on an open decision. It names a declared reason, so a typo in Go code still panics at init.
+- `WithDefault`, `WithConflict`, `WithReasonPrecedence` and `WithExclusive` take declared reasons only. `NewKind` rejects a handle from `OpenReason` in any of them, because a kind names only the reasons it declares.
+- The host reads a reason a policy declared as a string: `res.Reason`, or `Entry.Reason` in a collecting kind. `res.Why()` returns the same handle `OpenReason` gives, so `res.Why() == Route.OpenReason("must_not_be_stored")` and `Route.OpenReason("must_not_be_stored").Is(res)` both work.
+- A host that switches on reasons it doesn't know ahead of time reads the string. `OpenReason` is for the reasons it does know, such as the ones its own [builder](/reference/go-builder/) policies declare.
+
+```go
+switch res.Why() {
+case Pinned:
+	// the kind's reason
+case NoRuleMatched:
+	// the default, or a rule that names it
+default:
+	log.Info("routed", "reason", res.Reason) // a reason the policy declared
+}
+```
+
+```text
+policy: decision route has no reason "must_not_be_stored" (route declares: pinned, no_rule_matched; OpenReason names a reason a policy declares)
+```
+
+```text
+policy: decision deny isn't open, so it has no reason beyond the ones it declares (declare it with policy.AnyReason, or use Reason)
+```
+
+Why reasons are declared names, and when an open list fits: [Decisions and reasons](/understanding/decisions/).
 
 ### Go type mapping
 
@@ -312,17 +358,19 @@ The same mapping gives the Go values [`Params`](#params) takes and the Go types 
 
 ```go
 func (k *Kind[In]) Load(fsys fs.FS, name string, opts ...LoadOption) (*Policy[In], error)
+func (k *Kind[In]) LoadRoots(fsys fs.FS, opts ...LoadOption) (*Policy[In], error)
 func (k *Kind[In]) Compile(src, name string, opts ...LoadOption) (*Policy[In], error)
 
 type Policy[In any] struct{ /* unexported fields */ }
 
 func (p *Policy[In]) Name() string
+func (p *Policy[In]) Roots() []string
 func (p *Policy[In]) Eval(ctx context.Context, input In) (*Result, error)
 ```
 
 | Parameter | Is                                                                        |
 | --------- | ------------------------------------------------------------------------- |
-| `fsys`    | The files to read, such as an `embed.FS`, `os.DirFS` or [`MapFS`](#mapfs) |
+| `fsys`    | The files to read, such as an `embed.FS`, `os.DirFS` or [`MapFS`](#mapfs), or a [`*Bundle`](#readbundle) that already read them |
 | `src`     | One source string, read as a one-file bundle                              |
 | `name`    | The root policy's name                                                    |
 | `opts`    | [Load options](#load-options)                                             |
@@ -331,7 +379,22 @@ func (p *Policy[In]) Eval(ctx context.Context, input In) (*Result, error)
 
 - Reads every `.sigil` file in `fsys` into one bundle; which files it reads is in [Loading files](/reference/bundles/#loading-files).
 - Indexes the documents by the names in their headers and compiles the policy `name` as the root. Imports resolve by name within the bundle; see [Name resolution](/reference/bundles/#name-resolution).
-- Checks every document, so a broken document fails the load even when the root never uses it.
+- Checks the root and every document it reaches through `use`. An error in a document the root never uses, or in a document of another kind, doesn't fail the load; see [What a load checks](/reference/bundles/#what-a-load-checks). `sigil check` reports those.
+
+### `LoadRoots`
+
+`LoadRoots` compiles every [root](/reference/bundles/#roots) of the kind in the bundle together: every policy written against the kind that no other policy invokes, as if one root policy invoked each of them at the top level with no arguments.
+
+```go
+gate, err := Deploy.LoadRoots(os.DirFS("/etc/policies"),
+	policy.Params{"min_soak": 4 * time.Hour})
+```
+
+- Reads `fsys` as `Load` does, and checks every policy of the kind and every document they use.
+- A root is compiled with no arguments, so each of its params needs a default or a value from [`Params`](#params), which binds a name in every root that declares it.
+- [`Require`](#require) holds when a root reaches the required policy through top-level invocations only. A required policy of the bundle that no policy invokes is a root itself, which is enough. One from a trusted source is never a root, so a root has to invoke it.
+- Policies from [trusted sources](/reference/bundles/#trusted-sources) are never roots.
+- Candidates of equal rank, and failing asserts, come in the order of the roots, by name, then by position. Positions and call chains are those of the roots' own documents.
 
 `Compile`:
 
@@ -340,8 +403,9 @@ func (p *Policy[In]) Eval(ctx context.Context, input In) (*Result, error)
 
 `*Policy[In]`:
 
-- Both `Load` and `Compile` return one.
-- `Name()` returns the root's name as its header declares it, `"payments.production"`.
+- `Load`, `LoadRoots` and `Compile` each return one.
+- `Name()` returns the root's name as its header declares it, `"payments.production"`. For `LoadRoots` it's `"roots:"` and the kind's name, `"roots:DeployApproval"`, which no document can be called.
+- `Roots()` returns the names of the policies compiled as roots, sorted: the one root of `Load` and `Compile`, or every root `LoadRoots` found.
 - It's immutable and safe for concurrent use.
 - `Eval` is under [Evaluating](#evaluating).
 
@@ -354,14 +418,64 @@ p, err := Deploy.Load(policies, "payments.production", policy.Require("deploy.gu
 
 | Fails when                                                              | Error                                                                                                                                                           |
 | ----------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| A document doesn't parse, type-check or compile                         | `*CompileError`                                                                                                                                                 |
-| A name is defined twice                                                 | `*CompileError`                                                                                                                                                 |
-| A document is for another kind                                          | `*CompileError`: `document is for kind AccessGrant, not DeployApproval`                                                                                         |
+| A document the load reaches doesn't parse, type-check or compile        | `*CompileError`                                                                                                                                                 |
+| A name the load reaches is defined twice                                | `*CompileError`                                                                                                                                                 |
+| Text outside every document doesn't parse, such as a broken header      | `*CompileError`, for every root and every kind                                                                                                                  |
+| The root is a policy of another kind                                    | `*CompileError`: `policy access.oncall is written against kind AccessGrant, not DeployApproval`                                                                 |
+| A document imports one of another kind                                  | `*CompileError`: `` `access.words` is written against another kind, AccessGrant ``                                                                              |
+| The bundle holds no policy of the kind (`LoadRoots` only)               | `*CompileError`: `bundle has no DeployApproval policy`                                                                                                          |
+| A root's param has no default and no value (`LoadRoots` only)           | `*CompileError`: `` param `team` of root payments.production has no value ``, one diagnostic per param                                                          |
 | A kind document with the kind's name differs from `Schema()`            | `*CompileError`: `kind document DeployApproval doesn't match the host's kind`; see [Kind documents in a bundle](/reference/bundles/#kind-documents-in-a-bundle) |
 | The root is a module                                                    | `*CompileError`: `deploy.common is a module, not a policy`                                                                                                      |
 | A `Params` value or a `Require` doesn't hold                            | `*CompileError`; see [Load options](#load-options)                                                                                                              |
 | `fsys` can't be read (`Load` only)                                      | The error from reading `fsys`                                                                                                                                   |
 | A trusted source is nil, can't be read, or holds no policies or modules | `the trusted source passed to Trusted holds no policies or modules`, or `... is nil`, or `... couldn't be read` with the error from reading it                  |
+
+### `ReadBundle`
+
+```go
+type Bundle struct{ /* unexported fields */ }
+
+func ReadBundle(fsys fs.FS) (*Bundle, error)
+
+func (b *Bundle) Open(name string) (fs.File, error)
+func (b *Bundle) Kinds() []string
+func (b *Bundle) CheckKinds(kinds ...string) error
+```
+
+`ReadBundle` reads every `.sigil` file in `fsys` and parses it, once, for a host that loads [several kinds from one bundle](/reference/bundles/#one-bundle-many-kinds).
+
+```go
+b, err := policy.ReadBundle(os.DirFS("/etc/policies"))
+if err != nil {
+	return err
+}
+if err := b.CheckKinds(Access.Name(), Deploy.Name()); err != nil {
+	return err
+}
+access, accessErr := Access.LoadRoots(b)
+deploy, deployErr := Deploy.LoadRoots(b)
+```
+
+- A `*Bundle` is an `fs.FS`, a snapshot of the files it read, so it goes wherever a source goes: `Load`, `LoadRoots`, [`Trusted`](#trusted) and [`From`](#from). Each recognizes a `*Bundle` and reuses its parsed documents. `ReadBundle` of a `*Bundle` returns it as it is.
+- It's immutable and safe for concurrent use, so the kinds can load from it in parallel.
+- The error is one from reading `fsys`, or `the source passed to ReadBundle is nil`. A file that doesn't parse isn't an error here. The kinds that load from the bundle report it, each for the documents its roots reach.
+- Each load returns its own `*CompileError`, so a host swaps in the kinds that loaded and keeps the last good policy of the ones that didn't; see [Reload without an outage](/guides/configmaps/#reload-without-an-outage).
+- `Kinds()` returns the kinds the bundle's policies and modules name in their headers, sorted. Modules without a kind name none.
+
+#### `CheckKinds`
+
+A kind compiles the documents written against it and passes over the rest. A policy whose header misspells its kind would take part in nothing, without an error. `CheckKinds` takes the names of the kinds the host loads and returns a `*CompileError` with one diagnostic per policy or module written against any other kind:
+
+```text
+payments/production.sigil:1:29: error: policy payments.production is written against kind DeployAproval, which the host doesn't load
+  |
+1 | policy payments.production: DeployAproval@1
+  |                             ^^^^^^^^^^^^^
+  = help: did you mean `DeployApproval`? the host loads: AccessGrant, DeployApproval
+```
+
+Modules without a kind always pass. Kind documents aren't checked here; see [Kind documents in a bundle](/reference/bundles/#kind-documents-in-a-bundle).
 
 ### Compile errors
 
@@ -423,7 +537,7 @@ func From(fsys fs.FS) RequireOption
 
 | Option               | Does                                                                                       |
 | -------------------- | ------------------------------------------------------------------------------------------ |
-| `Params{...}`        | Binds the root policy's params from Go                                                     |
+| `Params{...}`        | Binds the root policy's params from Go; with `LoadRoots`, in every root that declares them |
 | `Require(name, ...)` | Requires the root policy to invoke the named policy unconditionally                        |
 | `From(fsys)`         | Inside `Require`: takes the required policy, and everything it uses, from a trusted source |
 | `Trusted(fsys)`      | Adds a trusted source without requiring a policy from it                                   |
@@ -436,6 +550,7 @@ func From(fsys fs.FS) RequireOption
 - Values are type-checked against the root's `param` declarations and their [`min` and `max`](/reference/policy-files/#bounds) at compile time, as invocation arguments are.
 - Several `Params` options merge; a later value wins for the same name.
 - Compile errors: a param the root doesn't declare, a value of the wrong type or outside the bounds, and a param without a default that `Params` leaves unbound.
+- With [`LoadRoots`](#loadroots), a name binds the param of that name in every root that declares one, and each root type-checks the value against its own declaration. A name no root declares fails with `no root of DeployApproval has a param "team"`.
 
 ```go
 p, err := Deploy.Load(policies, "deploy.gate",
@@ -452,6 +567,7 @@ p, err := Deploy.Load(policies, "deploy.gate",
 - Fails the load unless the root reaches the named policy through top-level invocations only, with no `when` on the path. The rules are in [Required policies](/reference/evaluation/#required-policies).
 - The `*CompileError` points at the gated call, or at the root's header when the call is missing.
 - Repeat it to require several policies.
+- With [`LoadRoots`](#loadroots), one root that reaches the policy unconditionally is enough, since every root takes part in every evaluation. No such root fails with `no root of DeployApproval invokes deploy.audit`.
 - Without `From`, the name is looked up in the bundle like any other document.
 - Takes no bounds of its own; a required policy bounds its own params with [`min` and `max`](/reference/policy-files/#bounds).
 - `sigil check` runs the same check for the policies `--require` or [the configuration file](/reference/config/) requires; see [`sigil check`](/reference/cli/#sigil-check).
@@ -804,6 +920,7 @@ func Schema[In any](t testing.TB, k *policy.Kind[In], file string)
 - Each test file becomes a subtest named after its path, and each case a subtest of it, so `go test -run 'TestPolicies/access/main_test.yaml/admins'` selects them.
 - A test file that can't be read, doesn't parse, or whose policy doesn't compile fails its subtest. A case that doesn't get what it expects fails its own.
 - `Run` fails `t` at once when `k` is nil or `fsys` holds no test files.
+- A failure reads as `sigil test` reports it in JSON: `got allow(reason: admin), want allow(reason: team_member)`, or for an [outcome in order](/reference/test-files/#outcomes-in-order) the first position that differs.
 - A test file's [stubs](/reference/test-files/#stubs) replace the kind's host functions for its cases. The file's policy loads once with the file's stubs, and again for each case with stubs of its own, with the same `opts`.
 - A test file can't expect a conflict; see [Test a conflict](/guides/test-policies/#test-a-conflict).
 

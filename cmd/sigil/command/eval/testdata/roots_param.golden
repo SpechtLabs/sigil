@@ -1,0 +1,9 @@
+--- error ---
+testdata/roots_param.sigil:24:1 (deploy.soak): error: param `min_soak` of root deploy.soak has no value
+   |
+24 | param min_soak: duration
+   | ^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: every policy no other policy invokes is a root, compiled with no arguments; give the param a default, bind it with policy.Params{"min_soak": ...}, or invoke deploy.soak from another policy
+
+the roots of Gate don't compile, so nothing was evaluated
+advice: fix the errors above; sigil check reports every problem in a bundle at once

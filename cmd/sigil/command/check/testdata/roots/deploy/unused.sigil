@@ -1,0 +1,5 @@
+// No policy uses this module, so a host that loads the Gate roots
+// doesn't check it, and neither does `sigil check --roots Gate`.
+module deploy.unused: Gate@1
+
+pub let late = sok > 1h

@@ -50,6 +50,8 @@ name defined twice is an error.
 
 --policy narrows the check to the policies matching a name or a pattern such
 as 'payments.*' and the documents they use; only their problems are reported.
+--roots KIND narrows it to the policies of a kind and the documents they use,
+and compiles the kind's roots together: what a host loads with LoadRoots.
 --require names a policy that every root policy must invoke unconditionally,
 the same check a host makes with policy.Require. --trusted reads paths as
 trusted, as policy.Trusted does, and the --require policies must come from
@@ -88,23 +90,32 @@ sigil check bundle.sigil
 # Check one team's policies and what they use, not the rest of the repository
 sigil check --policy 'payments.*'
 
+# Check what a host loads with LoadRoots: the policies of one kind and what they use
+sigil check --roots DeployApproval
+
 # Check one requirement on its own, instead of the ones the configuration lists
 sigil check --require deploy.guardrails --trusted deploy/ --policy 'payments.*' deploy_approval.sigil payments/`,
 		Args:              cobra.ArbitraryArgs,
 		ValidArgsFunction: complete.SigilFiles,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			kindFiles, _ := cmd.Flags().GetStringSlice("kind")
-			patterns, _ := cmd.Flags().GetStringSlice("policy")
-			trusted, _ := cmd.Flags().GetStringSlice("trusted")
-			requires, _ := cmd.Flags().GetStringSlice("require")
-			configFile, _ := cmd.Flags().GetString("config")
-			src := project.Sources{Paths: args, Trusted: trusted, Kinds: kindFiles, Stdin: cmd.InOrStdin()}
-			return run(cmd.OutOrStdout(), o, configFile, src, patterns, requires)
+			return runFlags(cmd, o, args)
 		},
 	}
 
 	addFlags(cmd)
 	return cmd
+}
+
+// runFlags runs the check the command's flags and args ask for.
+func runFlags(cmd *cobra.Command, o *options, args []string) humane.Error {
+	kindFiles, _ := cmd.Flags().GetStringSlice("kind")
+	patterns, _ := cmd.Flags().GetStringSlice("policy")
+	roots, _ := cmd.Flags().GetStringSlice("roots")
+	trusted, _ := cmd.Flags().GetStringSlice("trusted")
+	requires, _ := cmd.Flags().GetStringSlice("require")
+	configFile, _ := cmd.Flags().GetString("config")
+	src := project.Sources{Paths: args, Trusted: trusted, Kinds: kindFiles, Stdin: cmd.InOrStdin()}
+	return runRoots(cmd.OutOrStdout(), o, configFile, src, patterns, roots, requires)
 }
 
 // addFlags declares the check command's flags.
@@ -115,6 +126,7 @@ func addFlags(cmd *cobra.Command) {
 	cmd.Flags().BoolP("recursive", "R", false, "Read .sigil files in subdirectories too; always on")
 	_ = cmd.Flags().MarkDeprecated("recursive", "directories are always read recursively")
 	cmd.Flags().StringSliceP("policy", "p", nil, "Only check the policies matching this name or pattern, such as 'payments.*', and what they use; the roots for --require (repeatable)")
+	cmd.Flags().StringSlice("roots", nil, "Only check the policies of this kind and what they use, and compile the kind's roots together, as a host's LoadRoots loads them (repeatable)")
 	cmd.Flags().StringSlice("trusted", nil, "File or directory read as trusted, as policy.Trusted reads it: no other document may take a name it defines, and the --require policies must come from it (repeatable)")
 	cmd.Flags().StringSlice("require", nil, "Policy that every checked policy must invoke unconditionally (repeatable)")
 	cmd.Flags().String("config", "", "Configuration file with kind files, trusted paths, requirements and lint levels; the nearest "+config.Names+" when omitted")
@@ -123,6 +135,7 @@ func addFlags(cmd *cobra.Command) {
 	_ = cmd.MarkFlagFilename("config", "yaml")
 	_ = cmd.RegisterFlagCompletionFunc("require", complete.Required)
 	_ = cmd.RegisterFlagCompletionFunc("policy", complete.Policies)
+	_ = cmd.RegisterFlagCompletionFunc("roots", complete.Kinds)
 	_ = cmd.MarkFlagFilename("trusted", "sigil")
 }
 
@@ -132,8 +145,18 @@ func addFlags(cmd *cobra.Command) {
 // --require names, or the configuration's require: without it, and reports the
 // diagnostics and lint findings with a summary.
 func run(out io.Writer, o *options, configFile string, src project.Sources, patterns, requires []string) humane.Error {
-	r, err := diagnose.Run(configFile, src, patterns, requires, o.kinds)
+	return runRoots(out, o, configFile, src, patterns, nil, requires)
+}
+
+// runRoots is [run] with the kinds --roots names: the check covers their
+// policies too, and compiles each kind's roots together.
+func runRoots(out io.Writer, o *options, configFile string, src project.Sources, patterns, roots, requires []string) humane.Error {
+	r, err := diagnose.Load(".", configFile, src, patterns, requires, o.kinds)
 	if err != nil {
+		return err
+	}
+	r.Checks.Roots = roots
+	if err := r.Diagnose(); err != nil {
 		return err
 	}
 	return report(out, r.Project, r.Errs, *o.output)

@@ -136,7 +136,9 @@ func Diff(fsys fs.FS, docs ...Doc) error {
 
 // Check type-checks every document against kind k, in one bundle with
 // the `.sigil` files of base, the documents written by hand, which may be
-// nil. A rendered document replaces a file of base at the same path.
+// nil. A rendered document replaces a file of base at the same path. base
+// may hold documents of other kinds: Check passes over them, and only
+// their names count, so no document of k can take one.
 // Modules are checked like policies, so a module needs no policy that
 // imports it.
 //
@@ -182,10 +184,14 @@ func Check[In any](k *policy.Kind[In], base fs.FS, docs ...Doc) error {
 		b.Add(f.doc.path, f.src)
 	}
 	b.Check()
-	if b.Errors() == nil {
+	// Every document of the kind counts, and every module without one.
+	// What's wrong inside a document of another kind doesn't: base may
+	// hold several kinds, and that kind's own check reports it.
+	found := b.OwnErrors()
+	if found == nil {
 		return nil
 	}
-	return checkError(b, byPath)
+	return checkError(b, found, byPath)
 }
 
 // Error lists the stale and the missing files, with a diff of each stale
@@ -257,9 +263,8 @@ func renderAll(s Site, docs []Doc) ([]rendered, error) {
 
 // checkError renders the bundle's diagnostics, adding the Go call site
 // to those in a rendered document.
-func checkError(b *bundle.Bundle, byPath map[string]rendered) *CheckError {
+func checkError(b *bundle.Bundle, errs diag.ErrorList, byPath map[string]rendered) *CheckError {
 	e := &CheckError{}
-	errs := b.Errors() // sorted by file and position
 	parts := make([]string, 0, len(errs))
 	for _, orig := range errs {
 		// The bundle knows which source it reported orig against, even when

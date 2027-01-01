@@ -1,0 +1,36 @@
+kind Gate version 1
+
+input soak: duration
+
+decision deny {
+  reason: no_rule_matched | soak_too_short
+}
+
+decision approve {
+  reason: soaked
+}
+
+collect one
+precedence deny > approve
+
+default deny(reason: no_rule_matched)
+
+---
+
+// A root with a param that has no default: eval binds no params, so the
+// roots don't compile.
+policy deploy.soak: Gate@1
+
+param min_soak: duration
+
+when soak < min_soak {
+  deny(reason: soak_too_short)
+}
+
+---
+
+policy deploy.soaked: Gate@1
+
+when soak >= 24h {
+  approve(reason: soaked)
+}

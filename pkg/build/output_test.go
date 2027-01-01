@@ -293,6 +293,23 @@ func TestCheck(t *testing.T) {
 		}
 	})
 
+	t.Run("base with documents of another kind", func(t *testing.T) {
+		// A tree may hold several kinds. Check passes over the documents
+		// of the others, broken or not, and still knows their names.
+		base := fstest.MapFS{
+			"gates/deploy.sigil": {Data: []byte("policy deploy.gate: DeployApproval@1\n\nwhen nope {\n")},
+			"shared/names.sigil": {Data: []byte("module shared.names\n\npub let admin = \"admin\"\n")},
+		}
+		ok := build.Policy("access.ok", Access, nil)
+		if err := build.Check(Access, base, ok); err != nil {
+			t.Fatalf("Check with a document of another kind in the base: %v", err)
+		}
+		taken := build.Policy("deploy.gate", Access, nil)
+		if err := build.Check(Access, base, taken); err == nil || !strings.Contains(err.Error(), "deploy.gate is defined twice") {
+			t.Errorf("got %v, want the name of the other kind's document to be taken", err)
+		}
+	})
+
 	t.Run("another kind", func(t *testing.T) {
 		err := build.Check(Access, nil, common())
 		wantError(t, err, 0, "deploy.common is built for kind DeployApproval, not Access")

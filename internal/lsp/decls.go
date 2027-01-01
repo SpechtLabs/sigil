@@ -42,13 +42,17 @@ func decisionField(d ast.Decl, decision, field string) *ast.Ident {
 	return nil
 }
 
-// decisionReason finds one reason of decision.
+// decisionReason finds one reason of decision, or with reason `any` the
+// keyword that opens its list.
 func decisionReason(d ast.Decl, decision, reason string) *ast.Ident {
 	if dec, ok := d.(*ast.DecisionDecl); ok && dec.Name.Name == decision {
 		for _, r := range dec.Reasons {
 			if r.Name == reason {
 				return r
 			}
+		}
+		if dec.Open != nil && dec.Open.Name == reason {
+			return dec.Open
 		}
 	}
 	return nil

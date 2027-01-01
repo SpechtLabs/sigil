@@ -450,7 +450,8 @@ A failed evaluation doesn't throw; its result's `error` says why.
 | Export | Signature | Does |
 | --- | --- | --- |
 | `defineKind` | `(name: string, spec: KindSpec) => Kind` | A kind, as Go's `policy.NewKind`. Throws a `SigilError` listing every problem |
-| `decision` | `(name: string, reasons: string[], payload?: PayloadSpec) => Decision` | A decision, as Go's `policy.NewDecision` |
+| `decision` | `(name: string, reasons: string[], payload?: PayloadSpec) => Decision` | A decision, as Go's `policy.NewDecision`. With `anyReason` among the reasons its [reason list is open](/reference/kind-files/#open-reason-lists) |
+| `anyReason` | `"any"` | Among the reasons of `decision`, lets a policy name reasons of its own |
 | `enumType` | `(name: string, values: string[]) => EnumType` | An enum, as Go's `policy.WithEnum` |
 | `struct` | `(name: string, fields: Fields) => StructType` | A struct type. Field order is declaration order |
 | `fn` | `(params: AnyType[], result: AnyType, impl?: (...args) => In<R>) => Fn` | A host function's signature, and optionally its implementation |
@@ -487,9 +488,11 @@ A failed evaluation doesn't throw; its result's `error` says why.
 
 | Handle member | Signature | Does |
 | --- | --- | --- |
-| `decision.reason` | `(name: R) => Outcome` | A reason handle. A reason the decision doesn't declare is a type error, and throws with a did-you-mean |
+| `decision.open` | `boolean` | Whether the decision was declared with `anyReason`. `decision.reasons` lists the declared reasons, without `any` |
+| `decision.reason` | `(name: R) => Outcome` | A reason handle. A reason the decision doesn't declare is a type error, and throws with a did-you-mean, on an open decision too |
+| `decision.openReason` | `(name: string) => Outcome` | A handle for a reason a policy declares on an open decision. A type error on a closed decision, and throws there and for a name that isn't a plain identifier |
 | `decision.match` | `(res: EvalResult) => PayloadOf<P> \| undefined` | The typed payload when the outcome is exactly one entry of the decision |
-| `decision.matchAll` | `(res: EvalResult) => Matched<R, PayloadOf<P>>[]` | Every entry of the decision, in outcome order, with `payload`, `reason`, `policy` and `position` |
+| `decision.matchAll` | `(res: EvalResult) => Matched<ReasonOf<R, O>, PayloadOf<P>>[]` | Every entry of the decision, in outcome order, with `payload`, `reason`, `policy` and `position`. The reason is one of `R` on a closed decision and any string on an open one |
 | `outcome.is` | `(res: EvalResult) => boolean` | Whether the outcome is exactly one entry, of this decision with this reason |
 
 `match` and `is` throw on the result of a `collect all` kind without precedence.
@@ -670,7 +673,8 @@ A `Policy` keeps its instance alive, so it may outlive the `Sigil` it came from.
 | --- | --- | --- |
 | `Kind::builder` | `(name) -> KindBuilder` | Starts a kind, as Go's `policy.NewKind` |
 | `builder.build` | `() -> Result<Kind, Error>` | Checks the kind and writes it. An `Error::Sigil` lists every problem |
-| `Decision::new` | `(name, reasons) -> Decision` | A decision, as Go's `policy.NewDecision` |
+| `Decision::new` | `(name, reasons) -> Decision` | A decision, as Go's `policy.NewDecision`. With `ANY_REASON` among the reasons its [reason list is open](/reference/kind-files/#open-reason-lists) |
+| `ANY_REASON` | `&str`, `"any"` | Among the reasons of `Decision::new`, lets a policy name reasons of its own |
 | `decision.field`, `field_default` | `(name, Type)`, `(name, Type, serde_json::Value) -> Decision` | A payload field, without or with a default |
 | `Type::string`, `bool`, `int`, `float`, `duration`, `timestamp` | `() -> Type` | The scalar types |
 | `Type::list`, `map`, `optional` | `(Type)`, `(Type, Type)`, `(Type) -> Type` | `list<T>`, `map<K, V>`, `?T` |
@@ -710,6 +714,9 @@ A `Policy` keeps its instance alive, so it may outlive the `Sigil` it came from.
 | --- | --- | --- |
 | `decision.reason` | `(&str) -> Outcome` | A reason handle. Panics with a did-you-mean on a reason the decision doesn't declare |
 | `decision.try_reason` | `(&str) -> Result<Outcome, Error>` | The same, as an error |
+| `decision.is_open` | `() -> bool` | Whether the decision was declared with `ANY_REASON`. `decision.reasons()` lists the declared reasons, without `any` |
+| `decision.open_reason` | `(&str) -> Outcome` | A handle for a reason a policy declares on an open decision. Panics on a closed decision and for a name that isn't a plain identifier |
+| `decision.try_open_reason` | `(&str) -> Result<Outcome, Error>` | The same, as an error |
 | `decision.matches` | `::<P: DeserializeOwned>(&EvalResult) -> Result<Option<P>, Error>` | The typed payload when the outcome is exactly one entry of the decision |
 | `decision.match_all` | `::<P>(&EvalResult) -> Result<Vec<Matched<P>>, Error>` | Every entry of the decision, in outcome order, with `payload`, `reason`, `policy` and `position` |
 | `outcome.is` | `(&EvalResult) -> Result<bool, Error>` | Whether the outcome is exactly one entry, of this decision with this reason |

@@ -49,6 +49,9 @@ func TestTest(t *testing.T) {
 		{name: "missing_path", paths: []string{"testdata/nope"}},
 		{name: "unrelated_error", paths: []string{"testdata/access", "testdata/unrelated"}, verbose: true},
 		{name: "kind_error", paths: []string{"testdata/access", "testdata/brokenkind"}},
+		{name: "roots", paths: []string{"testdata/roots"}, verbose: true, noKind: true},
+		{name: "roots_json", paths: []string{"testdata/roots"}, format: output.JSON, noKind: true},
+		{name: "roots_invalid", paths: []string{"testdata/roots/kinds.sigil", "testdata/roots/policies.sigil", "testdata/rootsbad"}, noKind: true},
 		{name: "stubs", paths: []string{policies, "testdata/stubbed"}, verbose: true},
 		{name: "stubs_enum", paths: []string{"testdata/enumstubs"}, verbose: true, noKind: true},
 		{name: "stubs_enum_invalid", paths: []string{"testdata/enumstubs/tiers.sigil", "testdata/enumstubs/main.sigil", "testdata/enumbad"}, noKind: true},
@@ -56,6 +59,8 @@ func TestTest(t *testing.T) {
 		{name: "stubs_invalid", paths: []string{policies, "testdata/badstubs"}},
 		{name: "stubs_failing", paths: []string{policies, "testdata/stubfail"}},
 		{name: "stubs_failing_json", paths: []string{policies, "testdata/stubfail"}, format: output.JSON},
+		{name: "ordered", paths: []string{"testdata/ordered"}, verbose: true, noKind: true},
+		{name: "ordered_json", paths: []string{"testdata/ordered"}, format: output.JSON, noKind: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

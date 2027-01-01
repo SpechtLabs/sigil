@@ -37,6 +37,7 @@ func TestCheck(t *testing.T) {
 		paths    []string
 		trusted  []string
 		patterns []string
+		roots    []string // --roots: the kinds whose policies are checked, and their roots compiled together
 		requires []string
 		noKind   bool // no --kind: the kinds come from the paths
 		stdin    string
@@ -70,6 +71,16 @@ func TestCheck(t *testing.T) {
 		{name: "require_other_kind", paths: []string{"testdata/multikind"}, requires: []string{"roles.main"}, noKind: true},
 		{name: "require_missing", paths: []string{"testdata/multikind"}, requires: []string{"nope.guard"}, noKind: true},
 		{name: "unknown_kind", paths: []string{"testdata/unknown_kind"}, noKind: true},
+		{name: "roots_all", paths: []string{"testdata/roots"}, noKind: true},
+		{name: "roots_kind", paths: []string{"testdata/roots"}, roots: []string{"Gate"}, noKind: true},
+		{name: "roots_kind_broken", paths: []string{"testdata/roots"}, roots: []string{"Grant"}, noKind: true},
+		{name: "roots_kinds", paths: []string{"testdata/roots"}, roots: []string{"Gate", "Grant"}, noKind: true},
+		{name: "roots_and_policy", paths: []string{"testdata/roots"}, roots: []string{"Gate"}, patterns: []string{"access.platform"}, noKind: true},
+		{name: "roots_unknown_kind", paths: []string{"testdata/roots"}, roots: []string{"Gates"}, noKind: true},
+		{name: "roots_require", paths: []string{"testdata/roots"}, roots: []string{"Gate"}, requires: []string{"deploy.guardrails"}, noKind: true},
+		{name: "kindless", paths: []string{"testdata/kindless"}, noKind: true},
+		{name: "kindless_policy", paths: []string{"testdata/kindless"}, patterns: []string{"access.read"}, noKind: true},
+		{name: "kindless_path", config: "paths.yaml", paths: []string{"testdata/roots"}, roots: []string{"Gate"}, noKind: true},
 		{name: "scope_all", paths: []string{"testdata/scope", "-"}, stdin: broken},
 		{name: "scope_policy", paths: []string{"testdata/scope", "-"}, stdin: broken, patterns: []string{"scope.a"}},
 		{name: "scope_file_errors", paths: []string{"testdata/scope", "-"}, stdin: stray, patterns: []string{"scope.stray"}},
@@ -117,7 +128,7 @@ func TestCheck(t *testing.T) {
 			}
 			var out bytes.Buffer
 			src := project.Sources{Paths: tt.paths, Trusted: tt.trusted, Kinds: kinds, Stdin: strings.NewReader(tt.stdin)}
-			err := run(&out, &options{output: &format}, filepath.Join("testdata", "config", config), src, tt.patterns, tt.requires)
+			err := runRoots(&out, &options{output: &format}, filepath.Join("testdata", "config", config), src, tt.patterns, tt.roots, tt.requires)
 			golden(t, tt.name, render(out.String(), err))
 		})
 	}

@@ -11,7 +11,7 @@
 # sigil.wasm, the engine. WebAssembly is the same on every platform, so it's
 # built once, on the build platform. Keep in lockstep with the go pin in
 # ../../.mise.toml, and the flags with its wasm-build task.
-FROM --platform=$BUILDPLATFORM golang:1.27.4 AS wasm
+FROM --platform=$BUILDPLATFORM golang:1.27.5 AS wasm
 
 WORKDIR /src
 COPY go.mod go.sum ./
@@ -31,8 +31,8 @@ RUN --mount=type=cache,target=/go/pkg/mod \
 # the build platform: the install picks platform-specific packages (sharp,
 # which Next traces into the standalone output), so it must pick the
 # target's.
-FROM oven/bun:1.4.5 AS bun
-FROM node:24.22.3-trixie-slim AS build
+FROM oven/bun:1.5.0 AS bun
+FROM node:24.24.0-trixie-slim AS build
 COPY --from=bun /usr/local/bin/bun /usr/local/bin/bun
 ENV NEXT_TELEMETRY_DISABLED=1
 

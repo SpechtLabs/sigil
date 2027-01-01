@@ -1,0 +1,52 @@
+policy gateway.models: Route@1 [2:1-36:2]
+  let claude = ["bedrock", "foundry-claude"] [4:1-4:43]
+  match model.name { [6:1-22:2]
+    "claude-opus-latest" if ("platform" in user.groups) => { [8:3-8:101]
+      serve(reason: preview, as: "claude-opus-5-7") [8:56-8:101]
+    }
+    "claude-opus-latest" => { [9:3-9:80]
+      serve(reason: current_release, as: "claude-opus-5-6") [9:27-9:80]
+    }
+    like "claude-fable-*" => { [11:3-11:83]
+      route(reason: must_not_be_stored, via: ["bedrock-zdr"]) [11:28-11:83]
+    }
+    matches `^gpt-[0-9]+$` => { [12:3-13:63]
+      route(reason: fill_quota, via: ["bedrock", "foundry-gpt"]) [13:5-13:63]
+    }
+    in ["o1", "o3"] => { [14:3-18:4]
+      let both = ["foundry-gpt"] [15:5-15:31]
+      route(reason: fill_quota, via: both) [16:5-16:41]
+      assert("has_upstream", (both != [])) [17:5-17:39]
+    }
+    not in known => { [19:3-19:46]
+      deny(reason: unknown_model) [19:19-19:46]
+    }
+    _ if user.blocked => { [20:3-20:45]
+      deny(reason: blocked) [20:24-20:45]
+    }
+    _ => { [21:3-21:49]
+      route(reason: bedrock_first, via: claude) [21:8-21:49]
+    }
+  }
+  when user.active { [25:1-36:2]
+    match request.tokens { [26:3-35:4]
+      >= 100000 => { [27:5-27:41]
+        deny(reason: too_large) [27:18-27:41]
+      }
+      < 0 => { [28:5-28:41]
+        assert("non_negative", false) [28:12-28:41]
+      }
+      ((-1) + 1) => { [29:5-29:33]
+        guardrails(min: 1) [29:15-29:33]
+      }
+      _ => { [30:5-34:6]
+        when user.trial { [31:7-33:8]
+          match user.tier { [32:9-32:72]
+            premium => { [32:27-32:70]
+              route(reason: tier, via: claude) [32:38-32:70]
+            }
+          }
+        }
+      }
+    }
+  }

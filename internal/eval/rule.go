@@ -30,6 +30,7 @@ type Rule struct {
 	End      token.Pos
 	rank     int // the decision's position in precedence, or declaration order without one
 	rrank    int // the reason's position in the decision's ranking, or 0
+	root     int // which root of a union the rule was reached from, or 0
 }
 
 // Outcome returns the rule's decision and reason as a decision value,

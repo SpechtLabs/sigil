@@ -31,6 +31,10 @@ type (
 
 	// brokenFS is a file system whose every open fails.
 	brokenFS struct{}
+
+	// readData and writeData are the payloads of runRoles' decisions.
+	readData  struct{}
+	writeData struct{}
 )
 
 var (
@@ -42,6 +46,15 @@ var (
 		policy.WithDecisions(runAllow),
 		policy.WithDefault(runAllow.Reason("no_rule_matched")),
 		policy.WithFunc("owner", func(s string) string { return s }),
+	)
+
+	runRead  = policy.NewDecision[readData]("read", "member", "owner")
+	runWrite = policy.NewDecision[writeData]("write", "owner")
+	// runRoles is a collecting kind, whose outcome has an order.
+	runRoles = policy.NewKind[runInput]("Roles",
+		policy.WithVersion(1),
+		policy.WithCollect(runRead, runWrite),
+		policy.WithReasonPrecedence(runRead.Reason("owner"), runRead.Reason("member")),
 	)
 )
 
@@ -73,6 +86,16 @@ func TestRunFailures(t *testing.T) {
 			want: []string{"run/p_test.yaml: policy p doesn't load:"},
 		},
 		{
+			name: "roots that don't load", kind: runKind,
+			fsys: fstest.MapFS{"p.sigil": {Data: []byte("policy p: Run@1\n\nparam who: string\n")}, "p_test.yaml": {Data: []byte("roots: Run\ncases: []\n")}},
+			want: []string{"run/p_test.yaml: the roots of Run don't load:"},
+		},
+		{
+			name: "roots of another kind", kind: runKind,
+			fsys: file("roots: Other\ncases: []\n"),
+			want: []string{"run/p_test.yaml: p_test.yaml: the test file tests the roots of Other, and this kind is Run"},
+		},
+		{
 			name: "cases that fail", kind: runKind,
 			fsys: file("policy: p\ncases:\n  - name: a typo\n    input: {usr: ada}\n    expect: {decision: allow, reason: ok}\n  - name: a wrong reason\n    input: {user: bob}\n    expect: {decision: allow, reason: ok}\n  - name: a stubbed owner\n    input: {user: bob}\n    stubs: {owner: {returns: ada}}\n    expect: {decision: allow, reason: no_rule_matched}\n"),
 			want: []string{
@@ -92,6 +115,40 @@ func TestRunFailures(t *testing.T) {
 				if !strings.HasPrefix(got[i], w) {
 					t.Errorf("failure %d = %q, want it to start with %q", i, got[i], w)
 				}
+			}
+		})
+	}
+}
+
+// TestRunOutcomeInOrder runs cases that expect a collecting kind's
+// outcome entry by entry: the order is the kind's, not the rules', and a
+// failure names the first position that differs.
+func TestRunOutcomeInOrder(t *testing.T) {
+	const pol = "policy p: Roles@1\n\nwhen user != \"\" {\n  write(reason: owner)\n  read(reason: member)\n  read(reason: owner)\n}\n"
+	tests := []struct {
+		name   string
+		expect string
+		want   []string
+	}{
+		{name: "the kind's order", expect: "[{decision: read, reason: owner}, {decision: read, reason: member}, {decision: write, reason: owner}]"},
+		{
+			name: "the rules' order", expect: "[{decision: write, reason: owner}, {decision: read, reason: member}, {decision: read, reason: owner}]",
+			want: []string{"run/p_test.yaml/c: p_test.yaml:3: position 1 of the outcome: got read(reason: owner) at p.sigil:6:3, want write(reason: owner)"},
+		},
+		{
+			name: "an entry short", expect: "[{decision: read, reason: owner}, {decision: read, reason: member}]",
+			want: []string{"run/p_test.yaml/c: p_test.yaml:3: position 3 of the outcome: got write(reason: owner) at p.sigil:4:3, want nothing; the case expects 2 entries"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			fsys := fstest.MapFS{
+				"p.sigil":     {Data: []byte(pol)},
+				"p_test.yaml": {Data: []byte("policy: p\ncases:\n  - name: c\n    input: {user: ada}\n    expect:\n      outcome_in_order: " + tt.expect + "\n")},
+			}
+			got := record(func(ft tester) { run(ft, runRoles, fsys, nil) })
+			if !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("failures =\n  %s\nwant\n  %s", strings.Join(got, "\n  "), strings.Join(tt.want, "\n  "))
 			}
 		})
 	}

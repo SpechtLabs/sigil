@@ -78,7 +78,7 @@ mod bundled;
 
 pub use duration::{format_duration, parse_duration};
 pub use error::{Error, SigilError, StoppedError};
-pub use kind::{Decision, FnDecl, Kind, KindBuilder, KindCompileOptions, Matched, Outcome, OutcomeRef, Type};
+pub use kind::{ANY_REASON, Decision, FnDecl, Kind, KindBuilder, KindCompileOptions, Matched, Outcome, OutcomeRef, Type};
 pub use module::{Limits, Module, ModuleConfig};
 pub use pool::{Pool, PoolOptions, PoolStats};
 pub use runtime::ABI_VERSION;

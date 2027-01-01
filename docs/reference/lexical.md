@@ -27,7 +27,8 @@ let cleared = environment == "production" // so is this tail
 identifier = [A-Za-z_][A-Za-z0-9_]*
 ```
 
-- Identifiers name inputs, types, enums and their values, fields, params, lets, host functions, decisions, reasons, quantifier and filter variables and names bound by `use`.
+- Identifiers name inputs, types, enums and their values, fields, params, lets, host functions, decisions, reasons, quantifier, filter and collect variables and names bound by `use`.
+- `_` is an identifier like any other. Alone as the pattern of a [match arm](/reference/policy-files/#match), it's the wildcard instead.
 - Case-sensitive: `Release` and `release` are different names.
 - ASCII only. No `-` or `.`.
 
@@ -57,10 +58,13 @@ These words are reserved and can't be used as identifiers.
 
 | Group        | Keywords                                                                                                         |
 | ------------ | ---------------------------------------------------------------------------------------------------------------- |
-| Policy files | `policy`, `module`, `use`, `as`, `param`, `let`, `pub`, `when`, `assert`                                         |
+| Policy files | `policy`, `module`, `use`, `as`, `param`, `let`, `pub`, `when`, `match`, `if`, `assert`                          |
 | Kind files   | `kind`, `version`, `enum`, `type`, `input`, `fn`, `decision`, `precedence`, `collect`, `default`, `conflict`     |
 | Operators    | `and`, `or`, `xor`, `not`, `in`, `all`, `any`, `filter`, `one`, `exclusive`, `has`, `like`, `matches`, `present` |
 | Values       | `true`, `false`, `outcome`                                                                                       |
+
+`collect` is one keyword with two uses: `collect one` and `collect all` in a kind file, and the [`collect` expression](/reference/expressions/#collect) in a policy or module.
+`if` only appears before the guard of a match arm; there's no `if` statement.
 
 Words that aren't keywords:
 
@@ -80,8 +84,8 @@ Words that aren't keywords:
 ### Keywords as names
 
 - Keywords are allowed as field and payload names: `service.type` is valid, because the token after `.` is always read as a name.
-- The same holds for field declarations in a `type` body, decision fields and named arguments.
-- Top-level names (inputs, params, lets, imported names, host functions, decisions, types, enums and enum values), decision reasons, and quantifier and filter variables must be plain identifiers; see [Keywords as field names](/reference/grammar/#keywords-as-field-names).
+- The same holds for field declarations in a `type` body, decision fields and named arguments, the fields of a [struct value](/reference/expressions/#struct-values) included.
+- Top-level names (inputs, params, lets, imported names, host functions, decisions, types, enums and enum values), decision reasons, and quantifier, filter and collect variables must be plain identifiers; see [Keywords as field names](/reference/grammar/#keywords-as-field-names).
 
 ## Literals
 
@@ -223,6 +227,7 @@ A trailing comma is allowed in every comma-separated list:
 | List and map literals        | `["a", "b",]`                                          |
 | Host function call arguments | `f(a, b,)`                                             |
 | Decision constructors        | `review(reason: service_owner, approvers: approvers,)` |
+| Struct values                | `Step(upstream: "bedrock", until: 80,)`                |
 | Policy invocation arguments  | `production(approvers: approvers,)`                    |
 | `assert`                     | `assert("no_root", ok,)`                               |
 | Selective imports            | `use deploy.common.{cleared, owns_service,}`           |
@@ -235,7 +240,7 @@ production(
 )
 ```
 
-Struct and decision bodies in a kind file separate their fields with whitespace, and enum values and reasons are separated by `|`, so none of them takes a comma.
+Struct and decision bodies in a kind file separate their fields with whitespace, and enum values and reasons are separated by `|`, so none of them takes a comma. The arms of a `match` aren't separated by anything, so a comma after an arm is a parse error.
 
 ## Operators and punctuation
 
@@ -247,18 +252,19 @@ Struct and decision bodies in a kind file separate their fields with whitespace,
 | `?.`                        | Optional chaining                                                                                                       |
 | `.`                         | Field access, qualified import access, a decision's reason (`approve.release_manager`), an enum value (`Tier.critical`) |
 | `[` `]`                     | List literals, indexing                                                                                                 |
-| `{` `}`                     | Map literals, rule bodies, type and decision bodies, selective imports                                                  |
-| `(` `)`                     | Grouping, calls, decision constructors, policy invocations                                                              |
-| `:`                         | Type annotations, named arguments, quantifier and filter bodies, map entries, an enum's value list                      |
+| `{` `}`                     | Map literals, rule bodies, `match` blocks and their arms' bodies, type and decision bodies, selective imports           |
+| `(` `)`                     | Grouping, calls, decision constructors, policy invocations, struct values                                               |
+| `:`                         | Type annotations, named arguments, quantifier, filter and collect bodies, map entries, an enum's value list             |
 | `\|`                        | Separates enum values (`critical \| standard`) and a decision's reasons (`reason: a \| b`)                              |
 | `,`                         | Separators                                                                                                              |
 | `=`                         | `let` bindings, param and payload defaults                                                                              |
 | `->`                        | Return type in `fn` declarations                                                                                        |
+| `=>`                        | Between a match arm's pattern and its body                                                                              |
 | `?`                         | Optional type prefix (`?string`)                                                                                        |
 | `@`                         | Kind version pin in a header (`DeployApproval@2`)                                                                       |
 | `---`                       | Document separator                                                                                                      |
 
-The lexer uses longest match, so `??`, `?.`, `<=`, `->` and `---` are each one token.
+The lexer uses longest match, so `??`, `?.`, `<=`, `->`, `=>` and `---` are each one token.
 
 ## Document separators
 

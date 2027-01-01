@@ -232,16 +232,27 @@ func (g *generator) decisions() {
 	g.printf("\n")
 	g.doc(fmt.Sprintf("The decisions of kind %s, %s.", k.Name, order))
 	g.printf("var (\n")
+	declared := 0
 	for _, d := range k.Decisions {
-		args := make([]string, 0, 1+len(d.Reasons))
+		args := make([]string, 0, 2+len(d.Reasons))
 		args = append(args, strconv.Quote(d.Name))
 		for _, r := range d.Reasons {
 			args = append(args, strconv.Quote(r))
 		}
-		g.doc(fmt.Sprintf("%s is decision %s, with reason: %s.", g.decVar[d.Name], d.Name, strings.Join(d.Reasons, " | ")))
+		declared += len(d.Reasons)
+		if d.Open {
+			// An open decision takes the reasons policies declare too;
+			// only the declared ones get handles below.
+			args = append(args, "policy.AnyReason")
+		}
+		g.doc(fmt.Sprintf("%s is decision %s, with reason: %s.", g.decVar[d.Name], d.Name, d.ReasonList()))
 		g.printf("%s = policy.NewDecision[%s](%s)\n", g.decVar[d.Name], g.payload[d.Name], strings.Join(args, ", "))
 	}
-	g.printf(")\n\n")
+	g.printf(")\n")
+	if declared == 0 {
+		return // every decision is `reason: any`, so there's no reason to name
+	}
+	g.printf("\n")
 	g.doc("The reasons of the decisions, the handles a switch on [policy.Result.Why] compares against.")
 	g.printf("var (\n")
 	for _, d := range k.Decisions {

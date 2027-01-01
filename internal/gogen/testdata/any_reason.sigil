@@ -1,0 +1,14 @@
+kind AnyReason version 1
+
+input model: string
+
+decision note {
+  reason: any
+}
+
+decision tag {
+  reason: any
+  label: string
+}
+
+collect all

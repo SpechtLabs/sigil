@@ -54,7 +54,7 @@ services:
     restart: unless-stopped
 
   alloy:
-    image: grafana/alloy:v1.22.0
+    image: grafana/alloy:v1.23.0
     command: [run, /etc/alloy/config.alloy, --storage.path=/var/lib/alloy/data, --server.http.listen-addr=0.0.0.0:12345]
     ports:
       - "4317:4317"
@@ -97,7 +97,7 @@ services:
     restart: unless-stopped
 
   mimir:
-    image: grafana/mimir:3.2.7
+    image: grafana/mimir:3.2.8
     command: [-config.file=/etc/mimir.yaml]
     ports:
       - "9009:9009"
@@ -107,7 +107,7 @@ services:
     restart: unless-stopped
 
   pyroscope:
-    image: grafana/pyroscope:2.4.4
+    image: grafana/pyroscope:2.5.1
     command: [-config.file=/etc/pyroscope.yaml]
     ports:
       - "4040:4040"
@@ -139,7 +139,7 @@ services:
     command: [run, --out, experimental-prometheus-rw, /scripts/deploygate.js]
 
   grafana:
-    image: grafana/grafana:13.3.2
+    image: grafana/grafana:13.4.1
     ports:
       - "3000:3000"
     environment:

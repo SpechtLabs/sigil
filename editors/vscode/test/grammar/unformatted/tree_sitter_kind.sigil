@@ -51,6 +51,19 @@ decision review {
 //                 ^ number
 }
 
+decision route {
+  reason: pinned | any
+//^ variable.member
+//        ^ constant
+//               ^ operator
+//                 ^ keyword
+}
+
+decision block {
+  reason: any
+//        ^ keyword
+}
+
 precedence deny > review
 // <- keyword
 //         ^ constructor

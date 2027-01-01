@@ -1,0 +1,67 @@
+== kinds ==
+AccessGrant, DeployApproval
+
+== compile the roots of DeployApproval ==
+ok: deploy.guardrails, payments.production
+
+== an eligible deploy ==
+decision  approve
+reason    payments_sre
+policy    roots:DeployApproval
+payload   bake: 2h0m0s
+
+candidates
+  approve  payments_sre       deploy/payments.sigil:6:1 (payments.production) → deploy/payments.sigil:19:3 (payments.approvals)  bake: 2h0m0s
+           "payments-sre" in actor.teams
+
+== a short soak is denied by another root ==
+decision  deny
+reason    soak_too_short
+policy    roots:DeployApproval
+payload   (none)
+
+candidates
+  deny     soak_too_short     deploy/guardrails.sigil:7:3
+           release.soak < min_soak
+  approve  payments_sre       deploy/payments.sigil:6:1 (payments.production) → deploy/payments.sigil:19:3 (payments.approvals)  bake: 2h0m0s
+
+== compile the roots of AccessGrant ==
+access/oncall.sigil:5:24: error: unknown field "role" on type Actor
+  |
+5 | when "oncall" in actor.role {
+  |                        ^^^^
+  = help: did you mean "roles"? Actor declares: name, teams, roles, regions
+
+== compile access.engineering ==
+ok
+
+== a platform engineer ==
+outcome
+  read     engineering_member (none)
+  write    platform_member    (none)
+
+candidates
+  read     engineering_member access/engineering.sigil:6:3
+           "engineering" in actor.teams
+  write    platform_member    access/engineering.sigil:10:3
+           platform_team in actor.teams
+
+== compile payments.production ==
+deploy/payments.sigil:2:29: error: policy payments.production is written against kind DeployApproval, not AccessGrant
+  |
+2 | policy payments.production: DeployApproval@1
+  |                             ^^^^^^^^^^^^^^
+  = help: a kind compiles the policies written against it; load payments.production with the DeployApproval kind
+
+== check kinds DeployApproval ==
+access/engineering.sigil:1:28: error: policy access.engineering is written against kind AccessGrant, which the host doesn't load
+  |
+1 | policy access.engineering: AccessGrant@1
+  |                            ^^^^^^^^^^^
+  = help: the host loads: DeployApproval
+
+access/oncall.sigil:3:23: error: policy access.oncall is written against kind AccessGrant, which the host doesn't load
+  |
+3 | policy access.oncall: AccessGrant@1
+  |                       ^^^^^^^^^^^
+  = help: the host loads: DeployApproval

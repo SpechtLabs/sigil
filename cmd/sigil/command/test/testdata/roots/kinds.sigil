@@ -1,0 +1,34 @@
+kind Gate version 1
+
+input soak: duration
+input team: string
+
+decision deny {
+  reason: no_rule_matched | soak_too_short
+}
+
+decision approve {
+  reason: platform
+}
+
+collect one
+precedence deny > approve
+
+default deny(reason: no_rule_matched)
+
+---
+
+kind Grant version 1
+
+input team: string
+input roles: list<string>
+
+decision read {
+  reason: everyone
+}
+
+decision write {
+  reason: platform | oncall
+}
+
+collect all

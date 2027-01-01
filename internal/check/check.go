@@ -21,6 +21,7 @@ type Checker struct {
 	letStates map[string]*letState // every let of the document being checked; names are unique per document
 	typing    *letState            // the let whose value is being typed, if any
 	file      string
+	kindless  string // the name of the module without a kind being checked, or ""
 	errs      diag.ErrorList
 	older     bool // the document pins an older, still accepted kind version
 	// Scopes makes the checker record [Info.Scopes], for a tool that asks

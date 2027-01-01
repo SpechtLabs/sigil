@@ -49,6 +49,8 @@ func pair(c, next byte) token.Kind {
 		return token.OptDot
 	case c == '-' && next == '>':
 		return token.Arrow
+	case c == '=' && next == '>':
+		return token.FatArrow
 	}
 	return token.Illegal
 }

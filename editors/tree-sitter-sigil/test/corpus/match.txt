@@ -1,0 +1,574 @@
+================================================================================
+A match with a value, an operator and a wildcard arm
+================================================================================
+
+policy p: K@1
+
+match model.name {
+  "claude-opus-latest" => serve(reason: current_release, as: "claude-opus-5-6")
+  like "claude-fable-*" => route(reason: must_not_be_stored, via: ["bedrock-zdr"])
+  _ => route(reason: bedrock_first, via: claude)
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (policy_document
+    header: (policy_header
+      name: (policy_name
+        (identifier))
+      kind: (identifier)
+      version: (integer))
+    (match_statement
+      subject: (selector_expression
+        operand: (identifier)
+        field: (identifier))
+      body: (match_body
+        (match_arm
+          pattern: (string
+            (string_content))
+          body: (call
+            name: (identifier)
+            arguments: (call_arguments
+              (named_argument
+                name: (identifier)
+                value: (identifier))
+              (named_argument
+                name: (identifier)
+                value: (string
+                  (string_content))))))
+        (match_arm
+          pattern: (string
+            (string_content))
+          body: (call
+            name: (identifier)
+            arguments: (call_arguments
+              (named_argument
+                name: (identifier)
+                value: (identifier))
+              (named_argument
+                name: (identifier)
+                value: (list_literal
+                  (string
+                    (string_content)))))))
+        (match_arm
+          pattern: (wildcard)
+          body: (call
+            name: (identifier)
+            arguments: (call_arguments
+              (named_argument
+                name: (identifier)
+                value: (identifier))
+              (named_argument
+                name: (identifier)
+                value: (identifier)))))))))
+
+================================================================================
+Every operator that starts a pattern
+================================================================================
+
+policy p: K@1
+
+match x {
+  == a => f()
+  != a => f()
+  < 1 => f()
+  <= 1 => f()
+  > 1 => f()
+  >= 1 => f()
+  in xs => f()
+  not in xs => f()
+  all in xs => f()
+  any in xs => f()
+  one in xs => f()
+  exclusive in xs => f()
+  has "a" => f()
+  like "a-*" => f()
+  matches `^a$` => f()
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (policy_document
+    header: (policy_header
+      name: (policy_name
+        (identifier))
+      kind: (identifier)
+      version: (integer))
+    (match_statement
+      subject: (identifier)
+      body: (match_body
+        (match_arm
+          pattern: (identifier)
+          body: (call
+            name: (identifier)
+            arguments: (call_arguments)))
+        (match_arm
+          pattern: (identifier)
+          body: (call
+            name: (identifier)
+            arguments: (call_arguments)))
+        (match_arm
+          pattern: (integer)
+          body: (call
+            name: (identifier)
+            arguments: (call_arguments)))
+        (match_arm
+          pattern: (integer)
+          body: (call
+            name: (identifier)
+            arguments: (call_arguments)))
+        (match_arm
+          pattern: (integer)
+          body: (call
+            name: (identifier)
+            arguments: (call_arguments)))
+        (match_arm
+          pattern: (integer)
+          body: (call
+            name: (identifier)
+            arguments: (call_arguments)))
+        (match_arm
+          pattern: (identifier)
+          body: (call
+            name: (identifier)
+            arguments: (call_arguments)))
+        (match_arm
+          pattern: (identifier)
+          body: (call
+            name: (identifier)
+            arguments: (call_arguments)))
+        (match_arm
+          pattern: (identifier)
+          body: (call
+            name: (identifier)
+            arguments: (call_arguments)))
+        (match_arm
+          pattern: (identifier)
+          body: (call
+            name: (identifier)
+            arguments: (call_arguments)))
+        (match_arm
+          pattern: (identifier)
+          body: (call
+            name: (identifier)
+            arguments: (call_arguments)))
+        (match_arm
+          pattern: (identifier)
+          body: (call
+            name: (identifier)
+            arguments: (call_arguments)))
+        (match_arm
+          pattern: (string
+            (string_content))
+          body: (call
+            name: (identifier)
+            arguments: (call_arguments)))
+        (match_arm
+          pattern: (string
+            (string_content))
+          body: (call
+            name: (identifier)
+            arguments: (call_arguments)))
+        (match_arm
+          pattern: (raw_string)
+          body: (call
+            name: (identifier)
+            arguments: (call_arguments)))))))
+
+================================================================================
+Guards
+================================================================================
+
+policy p: K@1
+
+match model.name {
+  "claude-opus-latest" if "platform" in user.groups => serve(reason: preview)
+  like "claude-*" if user.trial and not user.blocked => deny(reason: trial)
+  _ if user.blocked => deny(reason: blocked)
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (policy_document
+    header: (policy_header
+      name: (policy_name
+        (identifier))
+      kind: (identifier)
+      version: (integer))
+    (match_statement
+      subject: (selector_expression
+        operand: (identifier)
+        field: (identifier))
+      body: (match_body
+        (match_arm
+          pattern: (string
+            (string_content))
+          guard: (binary_expression
+            left: (string
+              (string_content))
+            right: (selector_expression
+              operand: (identifier)
+              field: (identifier)))
+          body: (call
+            name: (identifier)
+            arguments: (call_arguments
+              (named_argument
+                name: (identifier)
+                value: (identifier)))))
+        (match_arm
+          pattern: (string
+            (string_content))
+          guard: (binary_expression
+            left: (selector_expression
+              operand: (identifier)
+              field: (identifier))
+            right: (unary_expression
+              operand: (selector_expression
+                operand: (identifier)
+                field: (identifier))))
+          body: (call
+            name: (identifier)
+            arguments: (call_arguments
+              (named_argument
+                name: (identifier)
+                value: (identifier)))))
+        (match_arm
+          pattern: (wildcard)
+          guard: (selector_expression
+            operand: (identifier)
+            field: (identifier))
+          body: (call
+            name: (identifier)
+            arguments: (call_arguments
+              (named_argument
+                name: (identifier)
+                value: (identifier)))))))))
+
+================================================================================
+Arm bodies: a call, an assert and a block
+================================================================================
+
+policy p: K@1
+
+match request.tokens {
+  >= 100000 => deny(reason: too_large)
+  < 0 => assert("non_negative", false)
+  in [1, 2] => {
+    let both = ["foundry-gpt"]
+    route(reason: fill_quota, via: both)
+    assert("has_upstream", both != [])
+  }
+  0 => {}
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (policy_document
+    header: (policy_header
+      name: (policy_name
+        (identifier))
+      kind: (identifier)
+      version: (integer))
+    (match_statement
+      subject: (selector_expression
+        operand: (identifier)
+        field: (identifier))
+      body: (match_body
+        (match_arm
+          pattern: (integer)
+          body: (call
+            name: (identifier)
+            arguments: (call_arguments
+              (named_argument
+                name: (identifier)
+                value: (identifier)))))
+        (match_arm
+          pattern: (integer)
+          body: (assert_statement
+            reason: (string
+              (string_content))
+            condition: (false)))
+        (match_arm
+          pattern: (list_literal
+            (integer)
+            (integer))
+          body: (block
+            (let_statement
+              name: (identifier)
+              value: (list_literal
+                (string
+                  (string_content))))
+            (call
+              name: (identifier)
+              arguments: (call_arguments
+                (named_argument
+                  name: (identifier)
+                  value: (identifier))
+                (named_argument
+                  name: (identifier)
+                  value: (identifier))))
+            (assert_statement
+              reason: (string
+                (string_content))
+              condition: (binary_expression
+                left: (identifier)
+                right: (list_literal)))))
+        (match_arm
+          pattern: (integer)
+          body: (block))))))
+
+================================================================================
+A pattern is a value up to the level of ??
+================================================================================
+
+policy p: K@1
+
+match x {
+  -1 + 1 => f()
+  a.b ?? c => f()
+  f(x)[0] => f()
+  [1, 2] => f()
+  (a or b) => f()
+  premium => f()
+  in a ?? b => f()
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (policy_document
+    header: (policy_header
+      name: (policy_name
+        (identifier))
+      kind: (identifier)
+      version: (integer))
+    (match_statement
+      subject: (identifier)
+      body: (match_body
+        (match_arm
+          pattern: (binary_expression
+            left: (unary_expression
+              operand: (integer))
+            right: (integer))
+          body: (call
+            name: (identifier)
+            arguments: (call_arguments)))
+        (match_arm
+          pattern: (binary_expression
+            left: (selector_expression
+              operand: (identifier)
+              field: (identifier))
+            right: (identifier))
+          body: (call
+            name: (identifier)
+            arguments: (call_arguments)))
+        (match_arm
+          pattern: (index_expression
+            operand: (call_expression
+              function: (identifier)
+              arguments: (arguments
+                (identifier)))
+            index: (integer))
+          body: (call
+            name: (identifier)
+            arguments: (call_arguments)))
+        (match_arm
+          pattern: (list_literal
+            (integer)
+            (integer))
+          body: (call
+            name: (identifier)
+            arguments: (call_arguments)))
+        (match_arm
+          pattern: (parenthesized_expression
+            (binary_expression
+              left: (identifier)
+              right: (identifier)))
+          body: (call
+            name: (identifier)
+            arguments: (call_arguments)))
+        (match_arm
+          pattern: (identifier)
+          body: (call
+            name: (identifier)
+            arguments: (call_arguments)))
+        (match_arm
+          pattern: (binary_expression
+            left: (identifier)
+            right: (identifier))
+          body: (call
+            name: (identifier)
+            arguments: (call_arguments)))))))
+
+================================================================================
+Matches nest in rules and in arms
+================================================================================
+
+policy p: K@1
+
+when user.active {
+  match user.tier {
+    premium => {
+      when user.trial {
+        match user.plan { free => deny(reason: trial) }
+      }
+    }
+    _ => { match a { 1 => f() } }
+  }
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (policy_document
+    header: (policy_header
+      name: (policy_name
+        (identifier))
+      kind: (identifier)
+      version: (integer))
+    (when_statement
+      condition: (selector_expression
+        operand: (identifier)
+        field: (identifier))
+      body: (block
+        (match_statement
+          subject: (selector_expression
+            operand: (identifier)
+            field: (identifier))
+          body: (match_body
+            (match_arm
+              pattern: (identifier)
+              body: (block
+                (when_statement
+                  condition: (selector_expression
+                    operand: (identifier)
+                    field: (identifier))
+                  body: (block
+                    (match_statement
+                      subject: (selector_expression
+                        operand: (identifier)
+                        field: (identifier))
+                      body: (match_body
+                        (match_arm
+                          pattern: (identifier)
+                          body: (call
+                            name: (identifier)
+                            arguments: (call_arguments
+                              (named_argument
+                                name: (identifier)
+                                value: (identifier)))))))))))
+            (match_arm
+              pattern: (wildcard)
+              body: (block
+                (match_statement
+                  subject: (identifier)
+                  body: (match_body
+                    (match_arm
+                      pattern: (integer)
+                      body: (call
+                        name: (identifier)
+                        arguments: (call_arguments)))))))))))))
+
+================================================================================
+A match on one line, and arms across lines
+================================================================================
+
+policy p: K@1
+
+match a { 1 => f() 2 => g() _ => h() }
+match a {
+  matches `^gpt-[0-9]+$`
+    if b
+    =>
+    route(reason: fill_quota, via: ["bedrock", "foundry-gpt"])
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (policy_document
+    header: (policy_header
+      name: (policy_name
+        (identifier))
+      kind: (identifier)
+      version: (integer))
+    (match_statement
+      subject: (identifier)
+      body: (match_body
+        (match_arm
+          pattern: (integer)
+          body: (call
+            name: (identifier)
+            arguments: (call_arguments)))
+        (match_arm
+          pattern: (integer)
+          body: (call
+            name: (identifier)
+            arguments: (call_arguments)))
+        (match_arm
+          pattern: (wildcard)
+          body: (call
+            name: (identifier)
+            arguments: (call_arguments)))))
+    (match_statement
+      subject: (identifier)
+      body: (match_body
+        (match_arm
+          pattern: (raw_string)
+          guard: (identifier)
+          body: (call
+            name: (identifier)
+            arguments: (call_arguments
+              (named_argument
+                name: (identifier)
+                value: (identifier))
+              (named_argument
+                name: (identifier)
+                value: (list_literal
+                  (string
+                    (string_content))
+                  (string
+                    (string_content)))))))))))
+
+================================================================================
+_ is a name outside a wildcard arm
+================================================================================
+
+policy p: K@1
+
+let _ = 1
+let a = _ + 1
+match a { like _ => f(x: _) }
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (policy_document
+    header: (policy_header
+      name: (policy_name
+        (identifier))
+      kind: (identifier)
+      version: (integer))
+    (let_statement
+      name: (identifier)
+      value: (integer))
+    (let_statement
+      name: (identifier)
+      value: (binary_expression
+        left: (identifier)
+        right: (integer)))
+    (match_statement
+      subject: (identifier)
+      body: (match_body
+        (match_arm
+          pattern: (identifier)
+          body: (call
+            name: (identifier)
+            arguments: (call_arguments
+              (named_argument
+                name: (identifier)
+                value: (identifier)))))))))

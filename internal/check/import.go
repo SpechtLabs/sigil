@@ -15,12 +15,22 @@ import (
 // params. The checker builds one per document, and the bundle hands them
 // to later documents through a [Resolver].
 type Exported struct {
-	Lets    map[string]types.Type // pub lets, by name, with their types
-	Name    string                // the name in the document's header, like `deploy.guardrails`
-	Private []string              // lets that aren't pub, sorted, for the hint when one is imported
-	Params  []*ExportedParam      // a policy's params in declaration order; nil for a module
-	Module  bool                  // the document is a module, imported for its lets, not a policy to invoke
-	Kind    bool                  // the name belongs to a kind document, which can't be imported
+	Lets map[string]types.Type // pub lets, by name, with their types
+	Name string                // the name in the document's header, like `deploy.guardrails`
+	// Foreign names the kind of a document written against another kind
+	// than the one being checked. Only documents of its own kind can
+	// import it, so here it's a name with nothing behind it.
+	Foreign string
+	// Against names the kind in the header of a document of the kind
+	// being checked; it's empty for a module without a kind.
+	Against string
+	Private []string         // lets that aren't pub, sorted, for the hint when one is imported
+	Params  []*ExportedParam // a policy's params in declaration order; nil for a module
+	Module  bool             // the document is a module, imported for its lets, not a policy to invoke
+	Kind    bool             // the name belongs to a kind document, which can't be imported
+	// Kindless marks a module without a kind, `module name`, which holds
+	// only constants and which documents of every kind can import.
+	Kindless bool
 	// Failed marks a document that couldn't be checked, such as one in an
 	// import cycle. Importing from it is accepted without a word, so its
 	// own error isn't repeated at every use.
@@ -115,6 +125,18 @@ func (c *Checker) uses(uses []*ast.UseStmt, env *Env) {
 	}
 }
 
+// kindlessUseHelp is the fix for a module without a kind that imports a
+// document written against one.
+const kindlessUseHelp = "a module without a kind can be imported by every kind, so it imports only modules without a kind; give this module the kind, `module <name>: Kind@N`, or move what it needs to a module without one"
+
+// kindlessHelp is the fix for a module without a kind that reads a name
+// only a kind could declare.
+const kindlessHelp = "a module without a kind holds constants: literals, its own lets and the lets of other modules without a kind; inputs, enum values and host functions come from a kind, so name it in the header, `module <name>: Kind@N`"
+
+// kindlessStructHelp is the fix for a module without a kind that builds
+// a struct value.
+const kindlessStructHelp = "a struct type comes from a kind, and this module has none; name the kind in the header, `module <name>: Kind@N`"
+
 // resolveUse finds the document a `use` names.
 func (c *Checker) resolveUse(u *ast.UseStmt) (*Exported, bool) {
 	path := u.Path.String()
@@ -129,6 +151,16 @@ func (c *Checker) resolveUse(u *ast.UseStmt) (*Exported, bool) {
 		return nil, false
 	case doc.Kind:
 		c.errorf(u.Path, "a kind is the contract every document is checked against; it has nothing to import", "`%s` is a kind, not a policy or module", path)
+		return nil, false
+	case doc.Foreign != "" && c.kindless != "":
+		c.errorf(u.Path, kindlessUseHelp, "`%s` is written against kind %s, and %s has no kind", path, doc.Foreign, c.kindless)
+		return nil, false
+	case doc.Foreign != "":
+		c.errorf(u.Path, "a document imports documents of its own kind and modules without a kind; move what both kinds share to a module without a kind, `module <name>`",
+			"`%s` is written against another kind, %s", path, doc.Foreign)
+		return nil, false
+	case c.kindless != "" && !doc.Kindless && !doc.Failed:
+		c.errorf(u.Path, kindlessUseHelp, "`%s` is written against kind %s, and %s has no kind", path, doc.Against, c.kindless)
 		return nil, false
 	}
 	return doc, true
@@ -247,7 +279,14 @@ func (c *Checker) static(x ast.Expr, env *Env) {
 			c.errorf(n, help, "invocation argument quantifies over input")
 			return false
 		case *ast.FilterExpr:
+			if n.Each {
+				c.errorf(n, help, "invocation argument collects a list")
+				return false
+			}
 			c.errorf(n, help, "invocation argument filters a list")
+			return false
+		case *ast.StructLit:
+			c.errorf(n, help, "invocation argument builds a struct value")
 			return false
 		case *ast.SelectorExpr:
 			if id, ok := n.X.(*ast.Ident); ok {

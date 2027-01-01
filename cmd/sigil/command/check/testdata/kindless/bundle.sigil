@@ -1,0 +1,72 @@
+kind Gate version 1
+
+input soak: duration
+
+decision deny {
+  reason: no_rule_matched | soak_too_short
+}
+
+decision approve {
+  reason: soaked
+}
+
+collect one
+precedence deny > approve
+
+default deny(reason: no_rule_matched)
+
+---
+
+kind Grant version 1
+
+input team: string
+
+decision read {
+  reason: everyone
+}
+
+collect all
+
+---
+
+// A module without a kind reads no input and imports no document of a
+// kind. Both kinds check it, and what's wrong with it is reported once.
+module shared.limits
+
+use deploy.soak
+
+pub let min_soak = soak
+pub let team = "platform"
+
+---
+
+module deploy.soak: Gate@1
+
+pub let short = soak < 1h
+
+---
+
+policy deploy.gate: Gate@1
+
+use shared.limits.{team}
+use access.words
+
+when soak < 1h and team == "platform" {
+  deny(reason: soak_too_short)
+}
+
+---
+
+module access.words: Grant@1
+
+pub let everyone = "everyone"
+
+---
+
+policy access.read: Grant@1
+
+use shared.limits
+
+when team == limits.team {
+  read(reason: everyone)
+}

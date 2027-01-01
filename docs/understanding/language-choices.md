@@ -17,19 +17,19 @@ when release.soak < min_soak and not release.hotfix {
 
 A policy gets read during a review, or at 3am by someone working out why a deploy was denied, and that reader may not write Sigil every day. `and`, `or` and `not` read better than symbols in a condition that runs over several lines, and they pair naturally with the other word operators: `not in`, `all in`, `any in`, `one in`, `exclusive in`, `has`, `like` and `matches`. A condition such as `"admin" not in actor.roles` reads the way it would be said out loud.
 
-Readability wins most arguments about syntax. The same goal explains why there's no `else` (see [Why rule order never matters](/understanding/order-independence/#why-there-s-no-else)) and why arguments are named.
+Readability wins most arguments about syntax. The same goal explains why there's no `else` (see [Why rule order never matters](/understanding/order-independence/#why-there-s-no-else)), why a list of cases is a [`match`](#why-match-looks-like-half-a-comparison) and why arguments are named.
 
 ## Why newlines and indentation mean nothing
 
 In a YAML rule engine, indentation decides which block a rule belongs to, so a templater that drops a level moves a rule without anyone noticing. Sigil's grammar ignores whitespace entirely. The lexer throws it away, and the parser finds the end of one statement and the start of the next without it.
 
-That works because every statement starts with a keyword (`use`, `param`, `let`, `when`, `assert` and the others), or with a name followed by `(`, which is a decision constructor or a policy invocation. No keyword can continue an expression, and no expression continues with a bare name, so when the parser is inside a `let` and meets `let`, `when` or `guardrails(`, the expression is over. The whole team policy can be joined onto one line and still parse the same:
+That works because every statement starts with a keyword (`use`, `param`, `let`, `when`, `match`, `assert` and the others), or with a name followed by `(`, which is a decision constructor or a policy invocation. No keyword can continue an expression, and no expression continues with a bare name, so when the parser is inside a `let` and meets `let`, `when` or `guardrails(`, the expression is over. The whole team policy can be joined onto one line and still parse the same:
 
 ```sigil
 let a = environment == "production" let b = "deployer" in actor.roles guardrails(min_soak: 4h) when a and b { review(reason: service_owner, approvers: approvers) }
 ```
 
-`sigil fmt` would never write that, but it means nobody can break a policy by indenting it or joining its lines, whatever tool produced them. Templating is still a fallback, not the intended path. Params and invocations are the real answer, and [Composition without templating](/understanding/composition/) explains why.
+`sigil fmt` would never write that, but it means nobody can break a policy by indenting it or joining its lines, whatever tool produced them. The arms of a `match` follow the same rule: nothing separates them, not a newline and not a comma, because an arm ends where its body's `)` or `}` does. Templating is still a fallback, not the intended path. Params and invocations are the real answer, and [Composition without templating](/understanding/composition/) explains why.
 
 Some smaller choices keep the lexer this simple. A policy name such as `deploy.common` is three tokens that the parser joins, rejecting whitespace around the dots, so the lexer never needs to know whether it's reading a policy name or a field access. And keywords are allowed wherever a field or payload name goes, after `.`, in a `type` body and as a named argument, because real Go structs have fields called `kind` or `type`. Without that exception, a Go field tagged `type` couldn't be exported to a kind at all. Top-level names still have to be plain identifiers, so the exception never makes a statement ambiguous.
 
@@ -56,7 +56,7 @@ The formatter still follows the author where it can. Line breaks stay where the 
 any r in actor.roles: r like "sre-*" and eligible
 ```
 
-means `any r in actor.roles: (r like "sre-*" and eligible)`. Read quickly, it looks like two conditions joined by `and`. So `sigil fmt` adds parentheses around every quantifier or filter body whose top level is `and`, `or` or `xor`. They change nothing about the parse; they show where the body ends. The full style is under [`sigil fmt`](/reference/cli/#sigil-fmt).
+means `any r in actor.roles: (r like "sre-*" and eligible)`. Read quickly, it looks like two conditions joined by `and`. So `sigil fmt` adds parentheses around every quantifier, filter or collect body whose top level is `and`, `or` or `xor`. They change nothing about the parse; they show where the body ends. The full style is under [`sigil fmt`](/reference/cli/#sigil-fmt).
 
 ## Why arguments are named
 
@@ -71,7 +71,33 @@ The reason used to be the exception, a bare name in the first slot: `review(serv
 
 A param can't be declared optional either. An optional param would just be a param with a default, so the language offers the default and not the second spelling.
 
+A [struct value](/reference/expressions/#struct-values) follows the same rule: `Step(upstream: "bedrock", until: 80)` names every field it sets, as the `type` in the kind does. The names also do the parser's work, since they're what tells a struct value from a host function call.
+
 Host function calls are the exception. `split(service.labels["regions"], ",")` passes its arguments by position, because a kind's `fn` declaration has no parameter names to bind them to. A Go function's parameter names aren't recoverable by reflection, so a kind exported from Go couldn't carry them. A call also passes a fixed number of arguments, so a kind rejects a variadic Go function.
+
+## Why `match` looks like half a comparison
+
+```sigil
+match service.name {
+  "payments-ledger" => review(reason: service_owner, approvers: ["payments-leads"])
+  like "payments-*" if environment == "production" => approve(reason: payments_sre, bake: 15m)
+  _ => deny(reason: not_eligible)
+}
+```
+
+A `match` is the one ordered construct in the language, and [Why `match` is ordered](/understanding/order-independence/#why-match-is-ordered) argues for having it at all. Its syntax follows from the goal that a construct has one meaning and reads like the sentence it encodes.
+
+**A pattern is a comparison with its left side taken out.** `like "payments-*"` under `match service.name` reads as `service.name like "payments-*"`, and the checker types it as exactly that. There's no pattern language to learn next to the expression language: every operator means what it means in a `when`, and a pattern can't bind names or take a value apart. A pattern without an operator is the most common comparison, `==`.
+
+**A pattern is one comparison, and a guard is the rest.** `"staging" or "dev"` as a pattern could mean two patterns or one boolean, so it's a parse error with a hint. A list of values is `in ["staging", "dev"]`, and any further condition goes after `if`.
+
+**The guard keyword is `if`, not `when`.** `when` starts a rule everywhere else, and a word that starts a statement shouldn't also continue an arm. `if` appears nowhere else; there's still no `if` statement and no `else`.
+
+**The arrow is `=>`.** `->` already writes a host function's result type in a kind, and `:` already ends the head of a quantifier and labels an argument.
+
+**`_` is the catch-all.** The last arm of a match says in one character that it takes everything else. An arm after it could never apply, and the compiler rejects that arm instead of ignoring it.
+
+**Nothing checks that the arms cover every subject.** A match that fits nothing does nothing, the way a `when` whose condition is false does nothing, and the kind's `default` already answers an input no rule covered.
 
 ## Why a name has exactly one meaning
 

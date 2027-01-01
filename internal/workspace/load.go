@@ -1,10 +1,14 @@
 package workspace
 
 import (
+	"sort"
+
 	"github.com/sierrasoftworks/humane-errors-go"
 
 	"github.com/spechtlabs/sigil/internal/ast"
 	"github.com/spechtlabs/sigil/internal/bundle"
+	"github.com/spechtlabs/sigil/internal/gokind"
+	"github.com/spechtlabs/sigil/internal/kind"
 	"github.com/spechtlabs/sigil/internal/parser"
 )
 
@@ -23,6 +27,7 @@ type Loader struct {
 	kinds  *kinds
 	parsed map[string]*file // every file read, by its ID, so none is parsed twice
 	order  []*file          // the same, in read order
+	groups []*Group         // every group documents go to, by kind name, then the one of the modules without a kind
 }
 
 // file is one file read and parsed.
@@ -35,7 +40,7 @@ type file struct {
 // NewLoader starts a project with the kinds linked into the binary.
 func NewLoader(linked []Linked) *Loader {
 	return &Loader{
-		p:      &Project{groups: map[string]*Group{}, owners: map[string]*Group{}, names: map[string]*bundle.Document{}, sources: map[string][]byte{}, kindDocs: map[string][]ast.Node{}},
+		p:      &Project{groups: map[string]*Group{}, owners: map[string]*Group{}, shared: map[string]bool{}, names: map[string]*bundle.Document{}, sources: map[string][]byte{}, kindDocs: map[string][]ast.Node{}},
 		kinds:  newKinds(linked),
 		parsed: map[string]*file{},
 	}
@@ -81,9 +86,10 @@ func (l *Loader) Load(paths, trusted []File) *Project {
 	// document of each disagrees, the trusted one is reported.
 	rfiles, tfiles := l.parseAll(paths), l.parseAll(trusted)
 	l.p.files = len(rfiles)
+	l.makeGroups(tfiles, rfiles)
 	l.group(tfiles, true)
-	for _, g := range l.p.groups {
-		if len(g.trusted.Documents()) > 0 {
+	for _, g := range l.groups {
+		if g.trusted.Read() > 0 {
 			g.Bundle.Trust(g.trusted)
 		}
 	}
@@ -136,54 +142,116 @@ func (l *Loader) parse(f File, flag bool) (*file, humane.Error) {
 	return parsed, nil
 }
 
+// makeGroups creates the group of every kind that will own a document of
+// the files, before any document is indexed, so a module without a kind
+// reaches every group whichever file it's in. When no document names a
+// kind that checks and there's a module without a kind, a group without a
+// kind holds those modules, so they're still checked.
+func (l *Loader) makeGroups(sets ...[]*file) {
+	taken := map[string]bool{}
+	kindless := false
+	for _, doc := range allDocs(sets...) {
+		name, ref, ok := header(doc)
+		if !ok || taken[name] {
+			continue
+		}
+		taken[name] = true
+		if ref == nil {
+			kindless = true
+			continue
+		}
+		if k, found := l.kinds.lookup(ref.Name); found && k != nil {
+			l.groupOf(k)
+		}
+	}
+	for _, g := range l.p.groups {
+		l.groups = append(l.groups, g)
+	}
+	sort.Slice(l.groups, func(i, j int) bool { return l.groups[i].Kind.Model.Name < l.groups[j].Kind.Model.Name })
+	if len(l.groups) == 0 && kindless {
+		model := &kind.Kind{}
+		l.p.loose = &Group{Kind: &Kind{Model: model, Binding: gokind.Synthesize(model)}, Bundle: bundle.New(model), trusted: bundle.New(model)}
+		l.groups = append(l.groups, l.p.loose)
+	}
+}
+
+// allDocs returns the documents of every file of the sets, in order.
+func allDocs(sets ...[]*file) []ast.Doc {
+	var out []ast.Doc
+	for _, files := range sets {
+		for _, f := range files {
+			out = append(out, f.docs...)
+		}
+	}
+	return out
+}
+
 // group gives every policy and module of the files to the group of its
-// kind, trusted or not. The first definition of a name wins; a later one
-// is reported as defined twice, across kinds too, and so is a document
-// whose kind no source provides.
+// kind, trusted or not, and every module without a kind to every group.
+// The first definition of a name wins; a later one is reported as defined
+// twice, across kinds too, and so is a document whose kind no source
+// provides.
 func (l *Loader) group(files []*file, trusted bool) {
 	for _, f := range files {
 		byGroup := map[*Group][]ast.Doc{}
-		var groups []*Group
 		for _, doc := range f.docs {
-			name, ref, ok := header(doc)
-			if !ok {
-				continue
+			for _, g := range l.place(f, doc, trusted) {
+				byGroup[g] = append(byGroup[g], doc)
 			}
-			if prev := l.p.names[name]; prev != nil {
-				// The diagnostic names the document it's in, which the
-				// project doesn't index, so check --policy keeps it
-				// when the name is one the policies use.
-				e := bundle.Redefined(f.name, doc, prev)
-				e.Doc = name
-				l.p.errs = append(l.p.errs, e)
-				continue
-			}
-			d := &bundle.Document{Node: doc, Name: name, File: f.name, Trusted: trusted}
-			l.p.names[name] = d
-			l.p.docs = append(l.p.docs, d)
-			k, found := l.kinds.lookup(ref.Name)
-			switch {
-			case !found:
-				l.p.errs = append(l.p.errs, l.kinds.missing(f.name, doc, name, ref))
-				continue
-			case k == nil:
-				continue // its kind document doesn't check, which is reported
-			}
-			g := l.groupOf(k)
-			if byGroup[g] == nil {
-				groups = append(groups, g)
-			}
-			byGroup[g] = append(byGroup[g], doc)
-			l.p.owners[name] = g
 		}
-		for _, g := range groups {
+		for _, g := range l.groups {
+			docs := byGroup[g]
+			if docs == nil {
+				continue
+			}
 			into := g.Bundle
 			if trusted {
 				into = g.trusted
 			}
-			into.Index(f.name, f.src, byGroup[g])
+			into.Index(f.name, f.src, docs)
 		}
 	}
+}
+
+// place records doc, a document of f, in the project's index, and
+// returns the groups that index it, or none when its name is taken,
+// which it reports. Every group indexes every document: a group owns the
+// documents of its kind and holds the modules without a kind, and knows
+// the rest by name, so a `use` of one says which kind it's written
+// against. A document whose kind is missing is reported, and owned by no
+// group.
+func (l *Loader) place(f *file, doc ast.Doc, trusted bool) []*Group {
+	name, ref, ok := header(doc)
+	if !ok {
+		return nil
+	}
+	if prev := l.p.names[name]; prev != nil {
+		// The diagnostic names the document it's in, which the
+		// project doesn't index, so check --policy keeps it
+		// when the name is one the policies use.
+		e := bundle.Redefined(f.name, doc, prev)
+		e.Doc = name
+		l.p.errs = append(l.p.errs, e)
+		return nil
+	}
+	d := &bundle.Document{Node: doc, Name: name, File: f.name, Trusted: trusted}
+	l.p.names[name] = d
+	l.p.docs = append(l.p.docs, d)
+	if ref == nil {
+		l.p.shared[name] = true
+		if len(l.groups) > 0 {
+			l.p.owners[name] = l.groups[0]
+		}
+		return l.groups
+	}
+	k, found := l.kinds.lookup(ref.Name)
+	switch {
+	case !found:
+		l.p.errs = append(l.p.errs, l.kinds.missing(f.name, doc, name, ref))
+	case k != nil: // or else its kind document doesn't check, which is reported
+		l.p.owners[name] = l.groupOf(k)
+	}
+	return l.groups
 }
 
 // groupOf returns k's group, creating it on first use.
@@ -210,7 +278,7 @@ func (l *Loader) indexKinds() {
 		if docs == nil {
 			continue
 		}
-		for _, g := range l.p.groups {
+		for _, g := range l.groups {
 			g.Bundle.Index(f.name, f.src, docs)
 		}
 	}

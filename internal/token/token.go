@@ -66,6 +66,7 @@ const (
 	Colon     // :
 	Assign    // =
 	Arrow     // ->, before a host function's result type
+	FatArrow  // =>, between a match arm's pattern and its body
 	Pipe      // |, between the values of an enum or the reasons of a decision
 	LParen    // (
 	RParen    // )
@@ -88,6 +89,8 @@ const (
 	KwPub
 	KwWhen
 	KwAssert
+	KwMatch
+	KwIf
 
 	// Kind files.
 	KwKind
@@ -157,6 +160,7 @@ var names = [...]string{
 	Colon:     ":",
 	Assign:    "=",
 	Arrow:     "->",
+	FatArrow:  "=>",
 	Pipe:      "|",
 	LParen:    "(",
 	RParen:    ")",
@@ -175,6 +179,8 @@ var names = [...]string{
 	KwPub:        "pub",
 	KwWhen:       "when",
 	KwAssert:     "assert",
+	KwMatch:      "match",
+	KwIf:         "if",
 	KwKind:       "kind",
 	KwVersion:    "version",
 	KwType:       "type",

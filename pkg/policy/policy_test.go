@@ -149,6 +149,32 @@ func TestAccepts(t *testing.T) {
 	}
 }
 
+// TestOpenDecisionSchema checks that an open decision exports its reason
+// list with `any` in the last place, and that the export loads back as
+// the same kind.
+func TestOpenDecisionSchema(t *testing.T) {
+	schema := Routing.Schema()
+	for _, want := range []string{
+		"decision block {\n  reason: any\n}\n",
+		"decision route {\n  reason: pinned | no_rule_matched | any\n  target: string = \"default\"\n}\n",
+		"precedence route: pinned > no_rule_matched\n",
+		"default route(reason: no_rule_matched)\n",
+	} {
+		if !strings.Contains(schema, want) {
+			t.Errorf("Schema() =\n%s\nwant it to contain\n%s", schema, want)
+		}
+	}
+	// A kind document in a bundle must match the host's kind, so loading
+	// the export next to a policy is the round trip.
+	_, err := Routing.Load(policy.MapFS(map[string]string{
+		"routing.sigil": schema,
+		"p.sigil":       "policy p: Routing@1\n\nwhen release.hotfix {\n  block(reason: frozen)\n}\n",
+	}), "p")
+	if err != nil {
+		t.Errorf("the export doesn't load back: %v", err)
+	}
+}
+
 func TestCollect(t *testing.T) {
 	type AccessInput struct {
 		Actor Actor `policy:"actor"`
@@ -234,6 +260,26 @@ func TestNewKindPanics(t *testing.T) {
 			policy.NewKind[Input]("K", policy.WithVersion(1), policy.WithDecisions(Deny, Review), policy.WithDefault(Deny.Reason("x")),
 				policy.WithConflict(Review.Reason("a")))
 		}, want: []string{`conflict: field "approvers" is required and has no value`}},
+		// A kind names only the reasons it declares, on an open decision
+		// too, where a policy may name any.
+		{name: "default with a reason an open decision doesn't declare", fn: func() {
+			policy.NewKind[Input]("K", policy.WithVersion(1), policy.WithDecisions(Block), policy.WithDefault(Block.OpenReason("no_rule_matched")))
+		}, want: []string{`default: decision block has no reason "no_rule_matched"`, "(a kind names only the reasons it declares; declare it, like `reason: no_rule_matched | any`)"}},
+		{name: "conflict outcome with a reason an open decision doesn't declare", fn: func() {
+			policy.NewKind[Input]("K", policy.WithVersion(1), policy.WithDecisions(Route), policy.WithDefault(Route.Reason("no_rule_matched")),
+				policy.WithConflict(Route.OpenReason("conflicting_rules")))
+		}, want: []string{`conflict: decision route has no reason "conflicting_rules"`, "declare it, like `reason: pinned | no_rule_matched | conflicting_rules | any`"}},
+		{name: "reason precedence with a reason an open decision doesn't declare", fn: func() {
+			policy.NewKind[Input]("K", policy.WithVersion(1), policy.WithDecisions(Route), policy.WithDefault(Route.Reason("no_rule_matched")),
+				policy.WithReasonPrecedence(Route.Reason("pinned"), Route.OpenReason("overflow"), Route.Reason("no_rule_matched")))
+		}, want: []string{`precedence route: names undeclared reason "overflow"`, "a reason a policy declares ranks below all of them"}},
+		{name: "exclusive with a reason an open decision doesn't declare", fn: func() {
+			policy.NewKind[Input]("K", policy.WithVersion(1), policy.WithDecisions(Block, Route), policy.WithDefault(Route.Reason("no_rule_matched")),
+				policy.WithExclusive(Block, Route.OpenReason("overflow")))
+		}, want: []string{`exclusive: decision route has no reason "overflow"`}},
+		{name: "a closed decision without reasons", fn: func() {
+			policy.NewKind[Input]("K", policy.WithVersion(1), policy.WithCollect(policy.NewDecision[policy.None]("deny")))
+		}, want: []string{"decision deny declares no reasons"}},
 		{name: "the zero outcome as conflict outcome", fn: func() {
 			policy.NewKind[Input]("K", policy.WithVersion(1), policy.WithDecisions(Deny), policy.WithDefault(Deny.Reason("x")), policy.WithConflict(policy.Outcome{}))
 		}, want: []string{`conflict names undeclared decision ""`}},
@@ -367,13 +413,13 @@ func TestDiagnostics(t *testing.T) {
 	}{
 		{
 			name: "a typo in the second document of a file",
-			src:  "policy p: DeployApproval@1\nwhen true { deny(reason: a) }\n---\npolicy q: DeployApproval@1\nwhen servce.tier == \"x\" { deny(reason: a) }",
+			src:  "policy p: DeployApproval@1\nuse q\nwhen true { deny(reason: a) }\n---\npolicy q: DeployApproval@1\nwhen servce.tier == \"x\" { deny(reason: a) }",
 			root: "p",
 			want: []policy.Diagnostic{{
 				Message:  "unknown name `servce`",
 				Help:     "did you mean `service`?",
-				Position: policy.Position{Document: "q", Line: 5, Column: 6},
-				End:      policy.Position{Line: 5, Column: 12},
+				Position: policy.Position{Document: "q", Line: 6, Column: 6},
+				End:      policy.Position{Line: 6, Column: 12},
 			}},
 		},
 		{

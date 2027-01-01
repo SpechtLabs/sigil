@@ -1,0 +1,20 @@
+kind OpenRouting version 1
+
+input model: string
+input tenant: string
+
+decision block {
+  reason: any
+}
+
+decision route {
+  reason: pinned | no_rule_matched | any
+  target: string = "default"
+}
+
+collect one
+precedence block > route
+precedence route: pinned > no_rule_matched
+exclusive block, route.pinned
+
+default route(reason: no_rule_matched)

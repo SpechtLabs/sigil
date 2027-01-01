@@ -1,0 +1,16 @@
+testdata/roots/access/oncall.sigil:3:18: error: unknown name `role`
+  |
+3 | when "oncall" in role {
+  |                  ^^^^
+  = help: did you mean `roles`?
+
+testdata/roots/deploy/unused.sigil:5:16: error: unknown name `sok`
+  |
+5 | pub let late = sok > 1h
+  |                ^^^
+  = help: did you mean `soak`?
+
+✗ checked 7 files, 2 errors
+--- error ---
+check found 2 errors
+advice: each diagnostic above says where the problem is and how to fix it

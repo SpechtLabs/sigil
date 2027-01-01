@@ -35,6 +35,7 @@ var identRE = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 //	fn F.param N                  the Nth parameter's type, from 1
 //	decision D / decision D.field F / decision D.field F.type / decision D.field F.default
 //	decision D.reason R           a reason's name
+//	decision D.reason any         the `any` of an open reason list
 //	precedence / precedence.D     the declaration / one name in it
 //	precedence D / precedence D.R the scoped declaration / one reason in it
 //	exclusive N / exclusive N.M   the Nth exclusive set, from 1 / its Mth outcome
@@ -381,18 +382,19 @@ func (v *validator) decisions() {
 }
 
 // reasons checks a decision's reason set and, when the kind ranks them,
-// that the ranking names every reason exactly once. A lone reason can't
-// be spelled like a type: `reason: Tier` reads as naming the reasons'
-// type, which the reason can't have, so it's refused rather than taken as
-// a reason called Tier.
+// that the ranking names every declared reason exactly once. A closed
+// decision declares at least one reason; an open one may declare none. A
+// lone reason can't be spelled like a type: `reason: Tier` reads as
+// naming the reasons' type, which the reason can't have, so it's refused
+// rather than taken as a reason called Tier.
 func (v *validator) reasons(d *Decision, key string) {
 	if d == nil {
 		return
 	}
 	switch {
-	case len(d.Reasons) == 0:
+	case len(d.Reasons) == 0 && !d.Open:
 		v.errorf(key, "declare at least one reason, like `decision deny { reason: no_rule_matched }`", "decision %s declares no reasons", d.Name)
-	case len(d.Reasons) == 1 && v.isTypeName(d.Reasons[0]):
+	case len(d.Reasons) == 1 && !d.Open && v.isTypeName(d.Reasons[0]):
 		r := d.Reasons[0]
 		help := "list the reasons inline, like `reason: a | b`"
 		if e := v.kind.Enum(r); e != nil && len(e.Values) > 0 {
@@ -418,7 +420,11 @@ func (v *validator) reasons(d *Decision, key string) {
 	ranked := map[string]bool{}
 	for _, r := range d.Ranked {
 		if !seen[r] {
-			v.errorf(pkey+"."+r, "a scoped precedence ranks the decision's declared reasons", "precedence %s: names undeclared reason %q", d.Name, r)
+			help := "a scoped precedence ranks the decision's declared reasons"
+			if d.Open {
+				help += "; a reason a policy declares ranks below all of them"
+			}
+			v.errorf(pkey+"."+r, help, "precedence %s: names undeclared reason %q", d.Name, r)
 		}
 		if ranked[r] {
 			v.errorf(pkey+"."+r, "list every reason exactly once", "precedence %s: names %q twice", d.Name, r)
@@ -447,7 +453,7 @@ func (v *validator) exclusive() {
 			case d == nil:
 				v.errorf(okey, "exclusive names the kind's decisions, or one of their reasons", "exclusive: undeclared decision %q", o.Decision)
 			case o.Reason != "" && !d.HasReason(o.Reason):
-				v.errorf(okey, d.Name+" declares: "+strings.Join(d.Reasons, ", "), "exclusive: decision %s has no reason %q", d.Name, o.Reason)
+				v.errorf(okey, d.Undeclared(o.Reason), "exclusive: decision %s has no reason %q", d.Name, o.Reason)
 			}
 		}
 	}
@@ -525,7 +531,7 @@ func (v *validator) constructor(decl string, c *Default) {
 		return
 	}
 	if !d.HasReason(c.Reason) {
-		v.errorf(decl+".reason", d.Name+" declares: "+strings.Join(d.Reasons, ", "), "%s: decision %s has no reason %q", decl, d.Name, c.Reason)
+		v.errorf(decl+".reason", d.Undeclared(c.Reason), "%s: decision %s has no reason %q", decl, d.Name, c.Reason)
 	}
 	for name, val := range c.Args {
 		f := d.Field(name)

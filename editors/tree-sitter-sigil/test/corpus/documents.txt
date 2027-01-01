@@ -16,6 +16,46 @@ policy deploy.production: DeployApproval@2
       version: (integer))))
 
 ================================================================================
+Module header without a kind
+================================================================================
+
+module gateway.names
+
+use gateway.limits.{min_soak}
+
+pub let platform_team = "platform"
+
+---
+
+module gateway.empty
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (module_document
+    header: (module_header
+      name: (policy_name
+        (identifier)
+        (identifier)))
+    (use_statement
+      path: (policy_name
+        (identifier)
+        (identifier))
+      imports: (import_list
+        (import_item
+          name: (identifier))))
+    (let_statement
+      name: (identifier)
+      value: (string
+        (string_content))))
+  (separator)
+  (module_document
+    header: (module_header
+      name: (policy_name
+        (identifier)
+        (identifier)))))
+
+================================================================================
 Policy header without a pin
 ================================================================================
 

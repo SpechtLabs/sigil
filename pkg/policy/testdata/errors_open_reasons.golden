@@ -1,0 +1,24 @@
+== compile p ==
+6:17 (p): error: decision reason must be a bare name
+  |
+6 |   route(reason: "fill bedrock quota")
+  |                 ^^^^^^^^^^^^^^^^^^^^
+  = help: reasons are bare names, not strings; route declares: pinned, no_rule_matched, and takes any other reason
+
+10:17 (p): error: decision reason must be a bare name
+   |
+10 |   route(reason: service.name)
+   |                 ^^^^^^^^^^^^
+   = help: a reason is a bare name, never computed; put dynamic text in a `detail` field. route declares: pinned, no_rule_matched, and takes any other reason
+
+14:17 (p): error: a reason is a bare name
+   |
+14 |   block(reason: block.sandbox)
+   |                 ^^^^^^^^^^^^^
+   = help: write `reason: sandbox`
+
+18:3 (p): error: decision block needs a reason
+   |
+18 |   block()
+   |   ^^^^^^^
+   = help: write `block(reason: <reason>)`; block takes any reason

@@ -31,13 +31,17 @@ const (
 	oncallRule       = "deployer(reason: oncall, ttl: 2h)"
 	oncallRuleEdited = "deployer(reason: oncall, ttl: 3h)"
 
-	// brokenDocument has a valid header, so the loader indexes it, and an
-	// unfinished condition, so it fails to parse and takes the whole
-	// bundle down with it.
-	brokenDocument = "policy broken.production: DeployApproval@1\n\nwhen service.tier == {\n  deny(reason: not_eligible)\n}\n"
+	// brokenDocument has a header that doesn't parse, so the loader can't
+	// tell which policy it is, or whose: it could have been any root's
+	// deny rule, so it fails every load of the bundle.
+	brokenDocument = "policy broken.production DeployApproval@1\n\nwhen service.tier == critical {\n  deny(reason: not_eligible)\n}\n"
 
 	// brokenAccessDocument is the same mistake in the access bundle.
-	brokenAccessDocument = "policy access.broken: AccessGrant@1\n\nwhen team == {\n  reader(reason: team_member)\n}\n"
+	brokenAccessDocument = "policy access.broken AccessGrant@1\n\nwhen team == \"\" {\n  reader(reason: team_member)\n}\n"
+
+	// unusedBroken has a valid header and an unfinished condition. No root
+	// uses it, so it stops no load; `sigil check` in CI reports it.
+	unusedBroken = "policy broken.production: DeployApproval@1\n\nwhen service.tier == {\n  deny(reason: not_eligible)\n}\n"
 
 	// unguarded is a payments policy that leaves the guardrails out, which
 	// the host's Require rejects no matter what else the policy says.
@@ -148,12 +152,23 @@ var _ = Describe("Hot reload", func() {
 				Expect(span.Status.Code).To(Equal(codes.Error))
 				Expect(span.Events).To(ContainElement(HaveField("Name", "exception")))
 			},
-			Entry("a team document that doesn't parse", kindDeploy, "broken.sigil", brokenDocument, "broken.sigil:3:"),
+			Entry("a team document whose header doesn't parse", kindDeploy, "broken.sigil", brokenDocument, "broken.sigil:1:"),
 			Entry("a team policy that leaves out the guardrails", kindDeploy, paymentsPolicy, unguarded, "deploy.guardrails"),
 			Entry("a team document that claims a platform policy's name", kindDeploy, "shadow.sigil", shadowGuardrails, "deploy.guardrails", "shadow.sigil"),
-			Entry("an access document that doesn't parse", kindAccess, "broken.sigil", brokenAccessDocument, "broken.sigil:3:"),
+			Entry("an access document whose header doesn't parse", kindAccess, "broken.sigil", brokenAccessDocument, "broken.sigil:1:"),
 			Entry("an access document that claims the access guardrails' name", kindAccess, "shadow.sigil", shadowAccessGuardrails, "access.guardrails", "shadow.sigil"),
 		)
+
+		It("loads next to a broken document no root uses", func() {
+			e.writeTeamFile("broken.sigil", unusedBroken)
+			resp, _ := e.client.Reload(Default)
+			Expect(resp).To(HaveHTTPStatus(http.StatusOK))
+
+			Expect(e.families().Value(fixture.MetricReloadOK, fixture.Labels{"kind": kindDeploy})).To(BeNumerically("==", 1))
+			resp, out := e.client.Deploy(Default, fixture.TeamPayments, fixture.OwnerRequest())
+			Expect(resp).To(HaveHTTPStatus(http.StatusAccepted))
+			Expect(out.Reason).To(Equal(fixture.ReasonServiceOwner))
+		})
 
 		It("loads again once the broken document is gone", func() {
 			e.writeTeamFile("broken.sigil", brokenDocument)

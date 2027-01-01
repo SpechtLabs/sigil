@@ -1,0 +1,15 @@
+kind Roles version 1
+
+input teams: list<string>
+
+decision reader {
+  reason: engineer | on_call
+}
+
+decision deployer {
+  reason: platform_member | on_call
+  ttl: duration = 1h
+}
+
+collect all
+precedence deployer: on_call > platform_member

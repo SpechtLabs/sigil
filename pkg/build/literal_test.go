@@ -104,6 +104,10 @@ func TestLit(t *testing.T) {
 			build.Let(m, "x", build.Sel(build.Raw[Commit]("1 + 2"), func(c *Commit) *string { return &c.Author }))
 			return 0
 		}},
+		{name: "raw struct value and collect", want: "let x =\n  (collect c in commits: Commit(author: c.author, signed: true, at: now).author) != []", build: func(m *build.ModuleDoc[Request], in *Request) int {
+			build.Let(m, "x", build.Raw[[]string]("collect c in commits: Commit(author: c.author, signed: true, at: now, ).author").NotEq(build.Lit([]string{})))
+			return 0
+		}},
 
 		{name: "Go type without a Sigil type", err: "Go type build_test.unmapped has no Sigil type in kind Access", build: func(m *build.ModuleDoc[Request], _ *Request) int {
 			return line(build.Let(m, "x", build.Lit(unmapped{})))
@@ -114,7 +118,7 @@ func TestLit(t *testing.T) {
 		{name: "optional", err: "?string has no literal", build: func(m *build.ModuleDoc[Request], _ *Request) int {
 			return line(build.Let(m, "x", build.Lit[*string](nil)))
 		}},
-		{name: "struct", err: "Commit has no literal: a struct value comes from input only", build: func(m *build.ModuleDoc[Request], _ *Request) int {
+		{name: "struct", err: "Commit has no literal: build a struct value with build.Struct", build: func(m *build.ModuleDoc[Request], _ *Request) int {
 			return line(build.Let(m, "x", build.Lit(Commit{})))
 		}},
 		{name: "list of structs", err: "list<Commit> has no literal", build: func(m *build.ModuleDoc[Request], _ *Request) int {

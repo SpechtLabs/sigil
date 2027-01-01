@@ -520,7 +520,7 @@ mise run demo metrics | grep deploygate_policy_
 
 Alert on the gauge, `deploygate_policy_last_reload_successful == 0` for five minutes, and not on the counter. The poller reports a broken bundle once, not at every poll, so the counter goes up once and then stays flat: an alert on its rate fires, then resolves while the broken bundle is still there and the old one keeps serving. The gauge stays `0` from the failed attempt until a load of that bundle succeeds. The age of the last successful load can't replace it, because a bundle only reloads when its directory changes, on `SIGHUP` or when someone asks: a week nobody touched the policies and a week of rejected edits both end with a week-old timestamp.
 
-Put the `}` back, set the bake to `15m` again and reload, and the gauge is back at `1` and the success counter moves. The same thing happens when a whole broken document lands in the directory, because a bundle loads as a whole: one team's typo stops every team's reload, never every team's deploys.
+Put the `}` back, set the bake to `15m` again and reload, and the gauge is back at `1` and the success counter moves. The same thing happens when any team's policy breaks, because the store swaps the new set in only when every root compiles: one team's typo stops every team's reload, never every team's deploys. A broken document that no root uses stops nothing, since a load checks only what its root reaches; `sigil check` in CI is what reports it.
 
 ## Observe it
 
@@ -801,7 +801,7 @@ deploy.Kind.Load(teamsFS, team+".production",
 	policy.Require("deploy.guardrails", policy.From(policies.PlatformDeploy)))
 ```
 
-It swaps the new set in with one atomic pointer store only when every root compiles, so in-flight requests finish on the bundle they started with, and a broken bundle never serves. The platform documents always come from the binary, `policies.PlatformDeploy` and `policies.PlatformAccess`, one view per kind because a bundle that mixes kinds doesn't load; there's no flag to point them elsewhere, because a guardrail an operator can swap isn't a guardrail.
+It swaps the new set in with one atomic pointer store only when every root compiles, so in-flight requests finish on the bundle they started with, and a broken bundle never serves. The platform documents always come from the binary, `policies.PlatformDeploy` and `policies.PlatformAccess`, one view per kind so that each kind's trusted source reserves only its own names; there's no flag to point them elsewhere, because a guardrail an operator can swap isn't a guardrail.
 
 At startup `cmd/deploygate` calls `InitialLoad`, which loads the same way but records the trigger `startup` and leaves the failure to its caller. There's no last good bundle yet, so `main` prints the diagnostics once and exits; on Kubernetes that holds a rollout at the old pods instead of serving without a policy.
 

@@ -268,6 +268,8 @@ let policy = kind.compile(&sigil, &files, Default::default())?;    // adds the k
 | `.exclusive([&a, &b])`, `.exclusive([OutcomeRef::from(a.reason("x")), ..])` | `exclusive a, b` |
 | `.default_outcome(d.reason("x"))`, `.conflict(..)` | `default notify(reason: unrouted)` |
 
+A decision whose reasons include `ANY_REASON` is open: `Decision::new("route", ["pinned", "no_rule_matched", ANY_REASON])` writes `reason: pinned | no_rule_matched | any`, and `Decision::new("block", [ANY_REASON])` writes `reason: any`. A policy may give an open decision any plain identifier that isn't a keyword as the reason, and using a reason declares it. Open the list when the policy author owns the vocabulary of reasons, as in routing rules where each rule is a reason of its own. The kind names only the reasons it declares: the default, the conflict outcome, a reason ranking and an exclusive set reject any other, and a reason a policy declares ranks below every declared one. `is_open()` says whether a decision is open, and `reasons()` lists the declared reasons without `any`.
+
 Types: `Type::string()`, `bool()`, `int()`, `float()`, `duration()`, `timestamp()`, `list(T)`, `map(K, V)`, `optional(T)`, `enumeration(name, values)` and `structure(name, fields)`. A payload field may carry a default, given as the JSON value a host would pass: `field_default("ttl", Type::duration(), json!("90m"))` writes `ttl: duration = 1h30m`. String constants are quoted as Go's `%q` does, using Unicode tables that may be a version away from Go's for characters assigned in between.
 
 ### Reading results
@@ -283,7 +285,7 @@ if notify.reason("unrouted").is(&result)? { /* ... */ }
 for granted in admin.match_all::<Ttl>(&result)? { /* collecting kinds: every entry */ }
 ```
 
-`Decision::reason` panics on a reason the decision doesn't declare, with a did-you-mean: a kind is defined once at startup, where a typo should stop the program. `try_reason` returns an error instead. `matches` and `is` fail on the result of a `collect all` kind without precedence, which has no single outcome; `match_all` reads those.
+`Decision::reason` panics on a reason the decision doesn't declare, with a did-you-mean: a kind is defined once at startup, where a typo should stop the program. `try_reason` returns an error instead. That holds on an open decision too. There, `open_reason` returns a handle for a reason a policy declares, such as `route.open_reason("fill_bedrock_quota")`. It panics on a closed decision and on a name that isn't a plain identifier, and `try_open_reason` returns an error instead. The reason itself is always a string, in `result.reason` and in each entry of `match_all`. `matches` and `is` fail on the result of a `collect all` kind without precedence, which has no single outcome; `match_all` reads those.
 
 ## Testing
 

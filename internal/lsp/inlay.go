@@ -92,8 +92,8 @@ func letsIn(stmts []ast.Stmt) []*ast.LetStmt {
 		switch s := s.(type) {
 		case *ast.LetStmt:
 			out = append(out, s)
-		case *ast.WhenStmt:
-			out = append(out, letsIn(s.Body)...)
+		case *ast.WhenStmt, *ast.MatchStmt:
+			out = append(out, letsIn(ast.Nested(s))...)
 		}
 	}
 	return out

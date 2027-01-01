@@ -73,6 +73,12 @@ func TestTest(t *testing.T) {
 			"test_files": one("policy: access.main\ncases:\n  - name: nobody\n    input_file: nope.json\n    expect: {decision: deny, reason: no_rule_matched}\n"),
 			"data_files": []file{{"nope.json", `{}`}},
 		}, want: []string{`{"name":"nobody","error":"input_file nope.json couldn't be read (input_file is relative to the test file)","line":3,"passed":false}`}},
+		{name: "the roots of a kind", req: map[string]any{"test_files": one("roots: Access\nstubs: {ttl_for: {returns: 2h}}\ncases:\n  - name: nobody\n    input: {user: {name: cy}}\n    expect: {decision: deny, reason: no_rule_matched}\n")}, want: []string{
+			`{"ok":true,"results":[{"file":"access/main_test.yaml","policy":"roots:Access","cases":[{"name":"nobody","line":4,"passed":true}]}]}`,
+		}},
+		{name: "the roots of a kind no policy names", req: map[string]any{"test_files": one("roots: Acess\ncases:\n  - name: nobody\n    input: {user: {name: cy}}\n    expect: {decision: deny, reason: no_rule_matched}\n")}, want: []string{
+			`"policy":"roots:Acess","error":"error: no policy is written against kind Acess`, `did you mean \"Access\"?`, `"cases":[]`,
+		}},
 		{name: "run", req: map[string]any{"test_files": one(suite), "run": "^no"}, want: []string{`"cases":[{"name":"nobody","line":11,"passed":true}]`}},
 		{name: "run matching nothing", req: map[string]any{"test_files": one(suite), "run": "nothing"}, want: []string{`"cases":[]`}},
 		{name: "a test file that isn't YAML", req: map[string]any{"test_files": one("policy: [")}, want: []string{

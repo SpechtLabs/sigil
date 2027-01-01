@@ -25,6 +25,40 @@ func BenchmarkPolicyCompile(b *testing.B) {
 	}
 }
 
+// BenchmarkBundleLoad loads the roots of every kind from one tree of 16
+// policies a kind: read and parsed once and shared through a Bundle, or
+// read and parsed again by each kind.
+func BenchmarkBundleLoad(b *testing.B) {
+	for _, n := range []int{1, 2, 4, 8} {
+		kinds, names := benchmarkKinds(n)
+		files := policy.MapFS(benchtest.Tree(names, 16, 8))
+		b.Run(fmt.Sprintf("kinds=%d/shared", n), func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				bundle, err := policy.ReadBundle(files)
+				if err != nil {
+					b.Fatal(err)
+				}
+				for _, k := range kinds {
+					if _, err := k.LoadRoots(bundle); err != nil {
+						b.Fatal(err)
+					}
+				}
+			}
+		})
+		b.Run(fmt.Sprintf("kinds=%d/separate", n), func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				for _, k := range kinds {
+					if _, err := k.LoadRoots(files); err != nil {
+						b.Fatal(err)
+					}
+				}
+			}
+		})
+	}
+}
+
 func BenchmarkPolicyEval(b *testing.B) {
 	for _, name := range []string{"ranked", "collect", "conflict", "assertion", "fallback", "parallel"} {
 		b.Run(name, func(b *testing.B) {

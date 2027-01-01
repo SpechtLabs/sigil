@@ -1,0 +1,13 @@
+// The arms of a match are rules too: one reason on every arm says nothing
+// about which arm routed the request.
+policy arms: Routing@1
+
+match model {
+  "sol" => route(reason: by_model, target: "bedrock")
+  like "luna-*" if region == "eu" => route(reason: by_model, target: "eu")
+  _ => {
+    when tenant == "bank" {
+      route(reason: by_model, target: "azure")
+    }
+  }
+}

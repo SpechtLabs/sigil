@@ -9,6 +9,7 @@ import (
 	"github.com/spechtlabs/sigil/internal/check"
 	"github.com/spechtlabs/sigil/internal/kind"
 	"github.com/spechtlabs/sigil/internal/lsp/protocol"
+	"github.com/spechtlabs/sigil/internal/types"
 )
 
 // signature is the signature of the call the cursor is in, as signature
@@ -30,8 +31,8 @@ type parameter struct {
 
 // signatureAt returns the signature of the call the cursor at offset is
 // in: a host function's, with its parameters by position, a decision
-// constructor's, with its reason and payload fields, or an invoked
-// policy's, with its params. It returns nil outside every call, and in a
+// constructor's, with its reason and payload fields, an invoked
+// policy's, with its params, or a struct value's, with its fields. It returns nil outside every call, and in a
 // call of anything else.
 func (v *view) signatureAt(offset int) *signature {
 	c := scan(v.src, offset)
@@ -47,6 +48,8 @@ func (v *view) signatureAt(offset int) *signature {
 	switch {
 	case s.fn && b.Entity == check.Function:
 		return v.funcSignature(b.Func, s, env.Kind())
+	case s.fn && structOf(env, s.name) != nil:
+		return v.structSignature(env.Kind(), structOf(env, s.name), s, c.prefix)
 	case !s.fn && b.Entity == check.DecisionName:
 		return v.decisionSignature(env.Kind(), env.Kind().Decision(s.name), s, c.prefix)
 	case !s.fn && b.Entity == check.Invocable:
@@ -84,7 +87,14 @@ func (v *view) decisionSignature(k *kind.Kind, d *kind.Decision, s *site, prefix
 	names := make([]string, 0, 1+len(d.Fields))
 	names = append(names, reasonArg)
 	b.write(d.Name + "(")
-	b.param(reasonArg+": "+strings.Join(d.Reasons, " | "), "The reason, one of the decision's: "+strings.Join(d.Reasons, ", ")+".")
+	doc := "The reason, one of the decision's: " + strings.Join(d.Reasons, ", ") + "."
+	switch {
+	case d.Open && len(d.Reasons) == 0:
+		doc = "The reason: any name that says why this rule exists."
+	case d.Open:
+		doc = "The reason: one of the decision's, " + strings.Join(d.Reasons, ", ") + ", or any name that says why this rule exists."
+	}
+	b.param(reasonArg+": "+d.ReasonList(), doc)
 	for _, f := range d.Fields {
 		b.write(", ")
 		doc := v.kindComment(k.Name, func(decl ast.Decl) *ast.Ident { return decisionField(decl, d.Name, f.Name) })
@@ -96,6 +106,30 @@ func (v *view) decisionSignature(k *kind.Kind, d *kind.Decision, s *site, prefix
 	}
 	b.write(")")
 	sig := b.signature(v.kindComment(k.Name, func(decl ast.Decl) *ast.Ident { return decisionDecl(decl, d.Name) }))
+	sig.active = activeArg(names, s, prefix)
+	return sig
+}
+
+// structSignature is a struct value's signature, `Ticket(id: string,
+// approved: bool)`, on the field the cursor is in, or between fields on
+// the next one to give.
+func (v *view) structSignature(k *kind.Kind, st *types.Struct, s *site, prefix string) *signature {
+	var b builder
+	names := make([]string, len(st.Fields))
+	b.write(st.Name + "(")
+	for i, f := range st.Fields {
+		if i > 0 {
+			b.write(", ")
+		}
+		doc := v.kindComment(k.Name, func(decl ast.Decl) *ast.Ident { return typeField(decl, st.Name, f.Name) })
+		if _, optional := f.Type.(*types.Optional); !optional {
+			doc = joinLines("Required.", doc)
+		}
+		b.param(f.Name+": "+f.Type.String(), doc)
+		names[i] = f.Name
+	}
+	b.write(")")
+	sig := b.signature(v.kindComment(k.Name, func(decl ast.Decl) *ast.Ident { return typeDecl(decl, st.Name) }))
 	sig.active = activeArg(names, s, prefix)
 	return sig
 }

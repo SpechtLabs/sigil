@@ -1,0 +1,19 @@
+// A declared reason on every rule of an open decision is reported too:
+// the decision lets each rule say more.
+policy declared: Routing@1
+
+when tenant == "bank" {
+  route(reason: pinned, target: "bedrock")
+}
+
+when model == "legacy" {
+  route(reason: pinned, target: "azure")
+}
+
+when region == "eu" {
+  route(reason: pinned, target: "eu")
+}
+
+when region == "ch" {
+  route(reason: pinned, target: "eu")
+}

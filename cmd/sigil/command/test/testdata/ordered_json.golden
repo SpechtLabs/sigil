@@ -1,0 +1,53 @@
+[
+  {
+    "file": "testdata/ordered/main_test.yaml",
+    "policy": "main",
+    "cases": [
+      {
+        "name": "the outcome in the order the host reads it",
+        "line": 3,
+        "passed": true
+      },
+      {
+        "name": "nothing fires",
+        "line": 11,
+        "passed": true
+      },
+      {
+        "name": "the order of the rules instead of the order of the outcome",
+        "failures": [
+          "position 3 of the outcome: got deployer(reason: on_call) at testdata/ordered/main.sigil:12:3, want deployer(reason: platform_member)"
+        ],
+        "line": 15,
+        "passed": false
+      },
+      {
+        "name": "an entry too few",
+        "failures": [
+          "position 2 of the outcome: got deployer(reason: platform_member) at testdata/ordered/main.sigil:4:3, want nothing; the case expects 1 entry"
+        ],
+        "line": 23,
+        "passed": false
+      },
+      {
+        "name": "an entry too many",
+        "failures": [
+          "position 2 of the outcome: got nothing, want deployer(reason: platform_member); the outcome has 1 entry"
+        ],
+        "line": 28,
+        "passed": false
+      },
+      {
+        "name": "the right entry with another payload",
+        "failures": [
+          "position 1, deployer(reason: platform_member) at testdata/ordered/main.sigil:4:3: payload ttl = 8h, want 1h"
+        ],
+        "line": 34,
+        "passed": false
+      }
+    ]
+  }
+]
+--- error ---
+4 of 6 test cases failed
+advice: each failure above says what the policy decided and what the case expected, or why the file couldn't run

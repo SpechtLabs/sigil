@@ -27,7 +27,7 @@ mod ty;
 use std::collections::HashMap;
 use std::sync::Arc;
 
-pub use decision::{Decision, Field, Matched, Outcome, OutcomeRef, ResultShape};
+pub use decision::{ANY_REASON, Decision, Field, Matched, Outcome, OutcomeRef, ResultShape};
 pub use ty::{EnumDef, StructDef, Type};
 
 use crate::error::{Error, SigilError};
@@ -278,15 +278,18 @@ impl KindBuilder {
         self
     }
 
-    /// Ranks all of a decision's reasons in declared order, highest first:
-    /// `precedence page: critical_alert > sustained`.
+    /// Ranks all of a decision's declared reasons in declared order, highest
+    /// first: `precedence page: critical_alert > sustained`. On an open
+    /// decision, a reason a policy declares ranks below all of them.
     pub fn rank_reasons(mut self, decision: &Decision) -> Self {
         self.reason_precedence
             .push(decision.reasons.iter().map(|r| Outcome { decision: decision.name.clone(), reason: r.clone() }).collect());
         self
     }
 
-    /// Ranks one decision's reasons in the order given, highest first.
+    /// Ranks one decision's reasons in the order given, highest first. Names
+    /// every declared reason once, and no other: a kind can't rank a reason a
+    /// policy declares.
     pub fn rank_outcomes(mut self, reasons: impl IntoIterator<Item = Outcome>) -> Self {
         self.reason_precedence.push(reasons.into_iter().collect());
         self
@@ -390,6 +393,56 @@ fn is_ident(s: &str) -> bool {
     chars.next().is_some_and(|c| c.is_ascii_alphabetic() || c == '_') && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
 }
 
+/// The language's keywords, as `internal/token` lists them: none of them can
+/// be a reason.
+const KEYWORDS: &[&str] = &[
+    "policy",
+    "module",
+    "use",
+    "as",
+    "param",
+    "let",
+    "pub",
+    "when",
+    "assert",
+    "match",
+    "if",
+    "kind",
+    "version",
+    "type",
+    "input",
+    "fn",
+    "enum",
+    "decision",
+    "precedence",
+    "collect",
+    "default",
+    "conflict",
+    "and",
+    "or",
+    "xor",
+    "not",
+    "in",
+    "all",
+    "any",
+    "filter",
+    "one",
+    "exclusive",
+    "has",
+    "like",
+    "matches",
+    "present",
+    "true",
+    "false",
+    "outcome",
+];
+
+/// Whether a policy can write `s` as a reason: an identifier that isn't a
+/// keyword.
+fn is_plain_ident(s: &str) -> bool {
+    is_ident(s) && !KEYWORDS.contains(&s)
+}
+
 /// Renders the kind file, walking the kind in the order Go's builder does so
 /// enums and struct types come out in the same order, and collects the
 /// problems it meets.
@@ -422,7 +475,7 @@ fn render(spec: &KindBuilder, problems: &mut Vec<String>) -> String {
         if !is_ident(&d.name) {
             problem(format!("decision name {:?} isn't an identifier", d.name), None);
         }
-        if d.reasons.is_empty() {
+        if d.reasons.is_empty() && !d.open {
             problem(format!("decision {} declares no reasons", d.name), None);
         }
         let mut seen: Vec<&String> = Vec::new();
@@ -469,7 +522,8 @@ fn render(spec: &KindBuilder, problems: &mut Vec<String>) -> String {
             }
             Some(d) => {
                 if !d.reasons.contains(&o.reason) {
-                    problem(format!("{what} {o}: decision {} has no reason {}", o.decision, o.reason), None);
+                    let help = d.open.then(|| d.undeclared(&o.reason));
+                    problem(format!("{what} {o}: decision {} has no reason {}", o.decision, o.reason), help.as_deref());
                 }
                 Some(d)
             }
@@ -521,7 +575,19 @@ fn render(spec: &KindBuilder, problems: &mut Vec<String>) -> String {
             problem(format!("reasons of {} are ranked twice", d.name), None);
         }
         let unique = names.iter().collect::<std::collections::HashSet<_>>().len() == names.len();
-        if !unique || d.reasons.iter().any(|x| !names.contains(x)) || names.iter().any(|x| !d.reasons.contains(x)) {
+        // An open decision says which name it doesn't declare, since a policy
+        // may use that reason; a closed one keeps the one message for all.
+        let mut undeclared = names.iter().any(|x| !d.reasons.contains(x));
+        if d.open {
+            for r in names.iter().filter(|x| !d.reasons.contains(x)) {
+                problem(
+                    format!("reason ranking {}: decision {} has no reason {r}", d.name, d.name),
+                    Some(&format!("{}; a reason a policy declares ranks below all of them", d.undeclared(r))),
+                );
+            }
+            undeclared = false;
+        }
+        if !unique || d.reasons.iter().any(|x| !names.contains(x)) || undeclared {
             problem(
                 format!("the reason ranking of {} must name every reason of {} once", d.name, d.name),
                 Some(&format!("{} declares: {}", d.name, d.reasons.join(", "))),
@@ -636,7 +702,7 @@ fn render(spec: &KindBuilder, problems: &mut Vec<String>) -> String {
         out.push_str(&format!("fn {fname}({}) -> {}\n", params.join(", "), f.result.sigil()));
     }
     for d in decisions {
-        out.push_str(&format!("\ndecision {} {{\n  reason: {}\n", d.name, d.reasons.join(" | ")));
+        out.push_str(&format!("\ndecision {} {{\n  reason: {}\n", d.name, d.reason_list()));
         for f in &d.fields {
             match &f.default {
                 Some(default) => {

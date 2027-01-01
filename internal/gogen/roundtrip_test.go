@@ -11,8 +11,10 @@ import (
 	"github.com/spechtlabs/sigil/internal/check"
 	"github.com/spechtlabs/sigil/internal/gogen/internal/golden/accessgrant"
 	"github.com/spechtlabs/sigil/internal/gogen/internal/golden/alertrouting"
+	"github.com/spechtlabs/sigil/internal/gogen/internal/golden/anyreason"
 	"github.com/spechtlabs/sigil/internal/gogen/internal/golden/deployapproval"
 	"github.com/spechtlabs/sigil/internal/gogen/internal/golden/name_clash"
+	"github.com/spechtlabs/sigil/internal/gogen/internal/golden/openrouting"
 	"github.com/spechtlabs/sigil/internal/gogen/internal/golden/rankedaccess"
 	"github.com/spechtlabs/sigil/internal/gogen/internal/golden/shapes"
 	"github.com/spechtlabs/sigil/pkg/policy"
@@ -36,6 +38,8 @@ var (
 	access  = accessgrant.NewKind()
 	routing = alertrouting.NewKind()
 	ranked  = rankedaccess.NewKind()
+	open    = openrouting.NewKind()
+	anyKind = anyreason.NewKind()
 )
 
 // TestRoundTrip is the generator's oracle: the kind each golden package
@@ -49,8 +53,10 @@ func TestRoundTrip(t *testing.T) {
 	}{
 		{file: "access_grant.sigil", schema: access.Schema()},
 		{file: "alert_routing.sigil", schema: routing.Schema()},
+		{file: "any_reason.sigil", schema: anyKind.Schema()},
 		{file: "deploy_approval.sigil", schema: deploy.Schema()},
 		{file: "name_clash.sigil", schema: clash.Schema()},
+		{file: "open_routing.sigil", schema: open.Schema()},
 		{file: "ranked_access.sigil", schema: ranked.Schema()},
 		{file: "shapes.sigil", schema: shapesKind.Schema()},
 	}
@@ -196,6 +202,84 @@ when team in actor.groups {
 	}
 	if want := []string{"reader", "deployer 8h0m0s"}; strings.Join(got, ";") != strings.Join(want, ";") {
 		t.Errorf("outcome = %v, want %v", got, want)
+	}
+}
+
+// TestGeneratedOpenKindEvaluates evaluates a policy that declares its own
+// reasons against a generated kind whose decisions are open. The host
+// reads such a reason as a string; only the reasons the kind declares
+// have generated handles.
+func TestGeneratedOpenKindEvaluates(t *testing.T) {
+	const routes = `policy routes: OpenRouting@1
+
+when tenant == "bank" {
+  route(reason: must_not_be_stored, target: "bedrock")
+}
+
+when model == "legacy" {
+  route(reason: pinned, target: "azure")
+}
+
+when tenant == "sandbox" {
+  block(reason: sandbox_has_no_models)
+}
+`
+	p, err := open.Compile(routes, "routes")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		name   string
+		input  openrouting.Input
+		reason string
+		target string // empty for a block
+		why    policy.Outcome
+	}{
+		{name: "the policy's own reason", input: openrouting.Input{Tenant: "bank"}, reason: "must_not_be_stored", target: "bedrock", why: openrouting.Route.OpenReason("must_not_be_stored")},
+		{name: "a declared reason outranks it", input: openrouting.Input{Tenant: "bank", Model: "legacy"}, reason: "pinned", target: "azure", why: openrouting.RoutePinned},
+		{name: "a block with the policy's own reason", input: openrouting.Input{Tenant: "sandbox"}, reason: "sandbox_has_no_models", why: openrouting.Block.OpenReason("sandbox_has_no_models")},
+		{name: "the default", input: openrouting.Input{}, reason: "no_rule_matched", target: "default", why: openrouting.RouteNoRuleMatched},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			res, evalErr := p.Eval(context.Background(), tt.input)
+			if evalErr != nil {
+				t.Fatal(evalErr)
+			}
+			if res.Reason != tt.reason || res.Why() != tt.why {
+				t.Errorf("reason = %s, Why() = %v, want %s, %v", res.Reason, res.Why(), tt.reason, tt.why)
+			}
+			switch d := res.Value().(type) {
+			case openrouting.RouteData:
+				if d.Target != tt.target {
+					t.Errorf("target = %q, want %q", d.Target, tt.target)
+				}
+			case openrouting.BlockData:
+				if tt.target != "" {
+					t.Errorf("Value() = block, want a route to %q", tt.target)
+				}
+			default:
+				t.Fatalf("Value() = %T", d)
+			}
+		})
+	}
+
+	// A kind whose decisions declare no reason at all collects whatever
+	// the policy names.
+	notes, err := anyKind.Compile("policy notes: AnyReason@1\n\nwhen model == \"sol\" {\n  note(reason: quota_is_tight)\n  tag(reason: cost_report, label: \"sol\")\n}\n", "notes")
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := notes.Eval(context.Background(), anyreason.Input{Model: "sol"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := make([]string, 0, len(res.Outcome))
+	for _, e := range res.Outcome {
+		got = append(got, e.Decision+" "+e.Reason)
+	}
+	if want := "note quota_is_tight;tag cost_report"; strings.Join(got, ";") != want {
+		t.Errorf("outcome = %v, want %s", got, want)
 	}
 }
 

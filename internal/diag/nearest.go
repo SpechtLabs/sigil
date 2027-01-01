@@ -28,6 +28,14 @@ func Nearest(name string, candidates []string) (string, bool) {
 	return best, bestDist <= limit
 }
 
+// Distance counts the edits between a and b as [Nearest] does: the
+// insertions, deletions, substitutions and adjacent transpositions that
+// turn one into the other, on the lowercased strings. The similar-reason
+// lint reads it, to tell a reason one edit away from another.
+func Distance(a, b string) int {
+	return distance(strings.ToLower(a), strings.ToLower(b))
+}
+
 // distance is the optimal string alignment distance between a and b:
 // insertions, deletions, substitutions and adjacent transpositions each
 // cost one.

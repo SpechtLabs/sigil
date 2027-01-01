@@ -364,6 +364,9 @@ func (p *project) kindOf(name string) *kind.Kind {
 	if p.snap.Project == nil || name == "" {
 		return nil
 	}
+	if p.snap.Project.Kindless(name) {
+		return noKind
+	}
 	if g := p.snap.Project.Group(name); g != nil {
 		return g.Kind.Model
 	}

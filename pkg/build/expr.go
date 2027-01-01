@@ -35,8 +35,8 @@ type Value interface {
 // or map literal, its map entries sorted. An enum value two enums of the
 // kind declare is qualified, as `Tier.critical`.
 //
-// A timestamp, an optional and a struct have no literal, and neither has
-// a duration with a remainder below a millisecond or a float that isn't
+// A timestamp, an optional and a struct have no literal ([Struct] builds
+// a struct value from its fields), and neither has a duration with a remainder below a millisecond or a float that isn't
 // finite; using one is an error when the document renders.
 //
 // An empty slice or map renders `[]` or `{}`, which takes its type from
@@ -66,6 +66,20 @@ func List[E any](xs ...Expr[E]) Expr[[]E] {
 		n.xs[i] = x.n
 	}
 	return Expr[[]E]{n}
+}
+
+// Struct is a value of the struct type S of the kind, built from its
+// fields by name: `Step(upstream: "bedrock", until: 80)`. The type's
+// name is the one S has in the kind, and each field is an [Arg] named as
+// its `policy` tag names it:
+//
+//	build.Struct[Step](build.Arg("upstream", build.Lit("bedrock")), build.Arg("until", build.Lit(80)))
+//
+// Every field is given once. Only a field of an optional type may be
+// left out, which makes it absent, and it takes a value of its element
+// type; [Check] reports a field that's missing or of another type.
+func Struct[S any](fields ...Argument) Expr[S] {
+	return Expr[S]{&structNode{t: reflect.TypeFor[S](), fields: fields, s: callSite("build.Struct")}}
 }
 
 // Eq is `x == y`.

@@ -1,0 +1,34 @@
+module gateway.names
+
+pub let platform_team = "platform"
+pub let min_soak = 24h
+
+---
+
+policy deploy.guardrails: Gate@1
+
+use gateway.names.{min_soak}
+
+when soak < min_soak {
+  deny(reason: soak_too_short)
+}
+
+---
+
+policy deploy.platform: Gate@1
+
+use gateway.names.{platform_team}
+
+when team == platform_team {
+  approve(reason: platform)
+}
+
+---
+
+policy access.platform: Grant@1
+
+use gateway.names.{platform_team}
+
+when team == platform_team {
+  write(reason: platform)
+}

@@ -1,0 +1,19 @@
+// What an open decision still refuses: a string, a computed reason, a
+// qualified one, and none at all.
+policy p: Routing@1
+
+when true {
+  route(reason: "fill bedrock quota")
+}
+
+when release.hotfix {
+  route(reason: service.name)
+}
+
+when environment == "sandbox" {
+  block(reason: block.sandbox)
+}
+
+when environment == "staging" {
+  block()
+}
