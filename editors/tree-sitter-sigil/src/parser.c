@@ -25014,7 +25014,7 @@ TS_PUBLIC const TSLanguage *tree_sitter_sigil(void) {
     .metadata = {
       .major_version = 0, // x-release-please-major
       .minor_version = 9, // x-release-please-minor
-      .patch_version = 0, // x-release-please-patch
+      .patch_version = 1, // x-release-please-patch
     },
   };
   return &language;

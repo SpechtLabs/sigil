@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.9.1](https://github.com/SpechtLabs/sigil/compare/v0.9.0...v0.9.1) (2027-01-02)
+
+
+### Bug Fixes
+
+* **deps:** update rust crate serde_json to 1.0.158 ([#565](https://github.com/SpechtLabs/sigil/issues/565)) ([e516131](https://github.com/SpechtLabs/sigil/commit/e51613187af6a112334447c40405eb7f4ccdfac8))
+* **deps:** update rust crate thiserror to 2.0.28 ([#567](https://github.com/SpechtLabs/sigil/issues/567)) ([b58cd56](https://github.com/SpechtLabs/sigil/commit/b58cd56f242b11504da1116fc67839a7ff98de33))
+* **deps:** update rust crate thiserror to 2.0.30 ([#576](https://github.com/SpechtLabs/sigil/issues/576)) ([8b1e395](https://github.com/SpechtLabs/sigil/commit/8b1e39547f942a95f0050ff05c9150546113e068))
+* **deps:** update rust crate thiserror to 2.0.31 ([#582](https://github.com/SpechtLabs/sigil/issues/582)) ([40b2ea2](https://github.com/SpechtLabs/sigil/commit/40b2ea2221d275aedad7aecc3dc46b71b1eded08))
+* **deps:** update rust crate wasmtime to 50.0.5 ([#549](https://github.com/SpechtLabs/sigil/issues/549)) ([51faf8e](https://github.com/SpechtLabs/sigil/commit/51faf8ec6b33d94c9e49b9c851f4dba8c2feb508))
+* **deps:** update rust crate wasmtime to v50 [security] ([#534](https://github.com/SpechtLabs/sigil/issues/534)) ([a010d64](https://github.com/SpechtLabs/sigil/commit/a010d64c88b2257912434e064596efcb87b6cfcd))
+* **deps:** update rust crates ([#548](https://github.com/SpechtLabs/sigil/issues/548)) ([f83dc85](https://github.com/SpechtLabs/sigil/commit/f83dc853e7b36f55771cfe8f34810bf0e73565c2))
+
 ## [0.9.0](https://github.com/SpechtLabs/sigil/compare/v0.8.4...v0.9.0) (2026-12-27)
 
 ### Breaking
